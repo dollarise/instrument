@@ -1,117 +1,110 @@
-import { useEffect, useState } from 'react'
-import { Activity, Archive, AudioLines, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, LayoutDashboard, Link2, LogOut, Music2, Settings, Sparkles, Youtube } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Activity, Archive, AudioLines, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
+import type { User } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Channel YouTube' | 'Arsip' | 'Pengaturan'
+type Production = { id:string; title:string; status:string; target_duration_hours:number; audio_path:string|null; background_video_path:string|null; created_at:string; error_message:string|null }
 const menus: { name: Menu; icon: typeof LayoutDashboard }[] = [
-  { name: 'Dashboard', icon: LayoutDashboard },
-  { name: 'Produksi Musik', icon: AudioLines },
-  { name: 'Video Jadi', icon: Film },
-  { name: 'Channel YouTube', icon: Youtube },
-  { name: 'Arsip', icon: Archive },
-  { name: 'Pengaturan', icon: Settings },
+  { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Produksi Musik', icon: AudioLines },
+  { name: 'Video Jadi', icon: Film }, { name: 'Channel YouTube', icon: Youtube },
+  { name: 'Arsip', icon: Archive }, { name: 'Pengaturan', icon: Settings },
 ]
+const audioTypes = ['audio/mpeg','audio/mp3','audio/wav','audio/x-wav','audio/mp4','audio/aac','audio/flac','audio/x-m4a']
+const videoTypes = ['video/mp4','video/quicktime','video/x-matroska','video/webm']
 
 function App() {
   const [active, setActive] = useState<Menu>('Dashboard')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null)
+  const [user, setUser] = useState<User | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
-
   useEffect(() => {
     if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => setSessionEmail(data.session?.user.email ?? null))
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSessionEmail(session?.user.email ?? null))
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null))
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null))
     return () => data.subscription.unsubscribe()
   }, [])
-
   async function signIn(e: React.FormEvent) {
-    e.preventDefault()
-    if (!supabase) return
+    e.preventDefault(); if (!supabase) return
     setAuthBusy(true); setAuthError('')
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) setAuthError(error.message)
     setAuthBusy(false)
   }
-
-  async function signOut() {
-    await supabase?.auth.signOut()
-  }
-
   if (!isSupabaseConfigured) return <SetupNotice />
-
-  if (!sessionEmail) return (
-    <main className="login-shell">
-      <div className="login-card">
-        <div className="brand-mark"><AudioLines size={27}/></div>
-        <div className="eyebrow">INSTRUMENT STUDIO</div>
-        <h1>Masuk ke ruang produksi</h1>
-        <p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p>
-        <form onSubmit={signIn} className="login-form">
-          <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label>
-          <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>
-          {authError && <p className="error">{authError}</p>}
-          <button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button>
-        </form>
-        <p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p>
-      </div>
-    </main>
-  )
-
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div>
-        <div className="workspace-label">WORKSPACE</div>
-        <nav>{menus.map(item => { const Icon=item.icon; return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span>{item.name==='Video Jadi' && <i className="nav-dot"/>}</button> })}</nav>
-        <div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{sessionEmail.slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{sessionEmail}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={signOut}><LogOut size={17}/></button></div></div>
-      </aside>
-      <main className="main-area">
-        <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{sessionEmail.slice(0,1).toUpperCase()}</div></div></header>
-        <div className="page-content">
-          {active==='Dashboard' ? <Dashboard onStart={()=>setActive('Produksi Musik')}/> : <SectionPage name={active}/>}
-        </div>
-      </main>
-    </div>
-  )
+  if (!user) return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Masuk ke ruang produksi</h1><p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p><form onSubmit={signIn} className="login-form"><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>{authError && <p className="error">{authError}</p>}<button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button></form><p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p></div></main>
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:<SectionPage name={active}/>}</div></main></div>
 }
 
 function Dashboard({onStart}:{onStart:()=>void}) {
-  return <>
-    <section className="welcome-row"><div><div className="eyebrow">WORKSPACE OVERVIEW</div><h1>Dashboard</h1><p className="muted">Selamat datang. Siapkan audio dan video latar untuk mulai produksi.</p></div><button className="primary" onClick={onStart}><Sparkles size={17}/> Produksi video baru</button></section>
-    <section className="hero-panel"><div className="hero-copy"><div className="hero-tag"><Sparkles size={14}/> LONG-FORM MUSIC VIDEO</div><h2>Dari instrumental menjadi<br/><em>pengalaman visual.</em></h2><p>Gabungkan musik dan visual pilihan Anda menjadi video panjang siap tayang di YouTube.</p><button className="light-button" onClick={onStart}>Mulai produksi <span>↗</span></button></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="art-ring"><Music2 size={54}/></div><div className="waveform">{Array.from({length:34},(_,i)=><i key={i} style={{height:(14+Math.abs(Math.sin(i*.68))*65)+'%'}}/>)}</div><div className="duration-chip"><Activity size={14}/> 01:00 — 06:00 JAM</div></div></section>
-    <div className="section-heading"><div><h3>Alur produksi</h3><p className="muted">Empat langkah dari file mentah hingga publikasi.</p></div></div>
-    <section className="steps-grid">
-      <Step icon={<CloudUpload/>} number="01" title="Upload bahan" desc="Masukkan audio instrumental dan video latar 7–8 menit."/>
-      <Step icon={<Clapperboard/>} number="02" title="Proses & render" desc="Video di-loop dengan transisi halus dan durasi mengikuti audio."/>
-      <Step icon={<Sparkles/>} number="03" title="Metadata AI" desc="Buat judul, deskripsi, dan tag lalu edit sebelum upload."/>
-      <Step icon={<Youtube/>} number="04" title="Publikasikan" desc="Kirim ke satu channel YouTube dan simpan catatan ke arsip."/>
-    </section>
-    <section className="notice-panel"><div className="notice-icon"><Headphones size={19}/></div><div><b>Mesin render belum dihubungkan</b><p>Fondasi workspace tersedia. Tahap berikutnya adalah menyiapkan pipeline FFmpeg agar proses video 1–6 jam berjalan di server, bukan di tab browser.</p></div><span className="pill">Tahap berikutnya</span></section>
-  </>
+ return <><section className="welcome-row"><div><div className="eyebrow">WORKSPACE OVERVIEW</div><h1>Dashboard</h1><p className="muted">Selamat datang. Siapkan audio dan video latar untuk mulai produksi.</p></div><button className="primary" onClick={onStart}><Sparkles size={17}/> Produksi video baru</button></section><section className="hero-panel"><div className="hero-copy"><div className="hero-tag"><Sparkles size={14}/> LONG-FORM MUSIC VIDEO</div><h2>Dari instrumental menjadi<br/><em>pengalaman visual.</em></h2><p>Gabungkan musik dan visual pilihan Anda menjadi video panjang siap tayang di YouTube.</p><button className="light-button" onClick={onStart}>Mulai produksi <span>↗</span></button></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="art-ring"><Music2 size={54}/></div><div className="waveform">{Array.from({length:34},(_,i)=><i key={i} style={{height:(14+Math.abs(Math.sin(i*.68))*65)+'%'}}/>)}</div><div className="duration-chip"><Activity size={14}/> 01:00 — 06:00 JAM</div></div></section><div className="section-heading"><div><h3>Alur produksi</h3><p className="muted">Empat langkah dari file mentah hingga publikasi.</p></div></div><section className="steps-grid"><Step icon={<CloudUpload/>} number="01" title="Upload bahan" desc="Masukkan audio instrumental dan video latar 7–8 menit."/><Step icon={<Clapperboard/>} number="02" title="Proses & render" desc="Video di-loop dengan transisi halus dan durasi mengikuti audio."/><Step icon={<Sparkles/>} number="03" title="Metadata AI" desc="Buat judul, deskripsi, dan tag lalu edit sebelum upload."/><Step icon={<Youtube/>} number="04" title="Publikasikan" desc="Kirim ke satu channel YouTube dan simpan catatan ke arsip."/></section><section className="notice-panel"><div className="notice-icon"><Headphones size={19}/></div><div><b>Tahap produksi bahan sudah tersedia</b><p>Upload audio dan video latar melalui menu Produksi Musik. Mesin render FFmpeg akan dihubungkan pada tahap berikutnya.</p></div><span className="pill">Fondasi aktif</span></section></>
 }
+function Step({icon,number,title,desc}:{icon:React.ReactNode;number:string;title:string;desc:string}) {return <article className="step-card"><div className="step-top"><div className="step-icon">{icon}</div><span>{number}</span></div><h4>{title}</h4><p>{desc}</p></article>}
 
-function Step({icon,number,title,desc}:{icon:React.ReactNode;number:string;title:string;desc:string}) {
-  return <article className="step-card"><div className="step-top"><div className="step-icon">{icon}</div><span>{number}</span></div><h4>{title}</h4><p>{desc}</p></article>
+function ProductionPage({user}:{user:User}) {
+ const [title,setTitle]=useState('Produksi musik baru')
+ const [hours,setHours]=useState('1')
+ const [audio,setAudio]=useState<File|null>(null)
+ const [video,setVideo]=useState<File|null>(null)
+ const [items,setItems]=useState<Production[]>([])
+ const [busy,setBusy]=useState(false)
+ const [loading,setLoading]=useState(true)
+ const [message,setMessage]=useState('')
+ const [error,setError]=useState('')
+ const load=useCallback(async()=>{if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('productions').select('id,title,status,target_duration_hours,audio_path,background_video_path,created_at,error_message').order('created_at',{ascending:false});if(error)setError(error.message);else setItems((data??[]) as Production[]);setLoading(false)},[])
+ useEffect(()=>{void load()},[load])
+ function validate() {
+   if(!audio||!video){setError('Pilih file audio dan video latar terlebih dahulu.');return false}
+   const audioOk=audioTypes.includes(audio.type)||/\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(audio.name)
+   const videoOk=videoTypes.includes(video.type)||/\.(mp4|mov|mkv|webm)$/i.test(video.name)
+   if(!audioOk){setError('Format audio harus MP3, WAV, M4A, AAC, FLAC, atau OGG.');return false}
+   if(!videoOk){setError('Format video harus MP4, MOV, MKV, atau WEBM.');return false}
+   if(audio.size>1024*1024*1024||video.size>2*1024*1024*1024){setError('Batas file tahap ini: audio 1 GB dan video 2 GB.');return false}
+   return true
+ }
+ async function createProduction(e:React.FormEvent) {
+   e.preventDefault();if(!supabase||!validate())return
+   setBusy(true);setError('');setMessage('')
+   const id=crypto.randomUUID()
+   const safe=(name:string)=>name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)
+   const audioPath=user.id+'/'+id+'/'+safe(audio!.name)
+   const videoPath=user.id+'/'+id+'/'+safe(video!.name)
+   try {
+     const {error:insertError}=await supabase.from('productions').insert({id,user_id:user.id,title:title.trim()||'Produksi musik baru',status:'draft',target_duration_hours:Number(hours)})
+     if(insertError)throw insertError
+     const {error:audioError}=await supabase.storage.from('instrument-audio').upload(audioPath,audio!,{contentType:audio!.type||'audio/mpeg',upsert:false})
+     if(audioError)throw new Error('Upload audio gagal: '+audioError.message)
+     const {error:videoError}=await supabase.storage.from('instrument-background').upload(videoPath,video!,{contentType:video!.type||'video/mp4',upsert:false})
+     if(videoError)throw new Error('Upload video gagal: '+videoError.message)
+     const {error:updateError}=await supabase.from('productions').update({audio_path:audioPath,background_video_path:videoPath,status:'queued'}).eq('id',id)
+     if(updateError)throw updateError
+     setMessage('Bahan berhasil diunggah dan tersimpan. Produksi menunggu integrasi mesin render.')
+     setAudio(null);setVideo(null);setTitle('Produksi musik baru');await load()
+   } catch(err) {
+     const reason=err instanceof Error?err.message:'Terjadi kesalahan saat menyimpan produksi.'
+     setError(reason+' Data produksi yang belum lengkap dapat diperiksa kembali.')
+     await load()
+   } finally {setBusy(false)}
+ }
+ const statusLabel:Record<string,string>={draft:'Draft',queued:'Menunggu render',processing:'Sedang diproses',rendered:'Video jadi',uploading:'Mengunggah',uploaded:'Terunggah',failed:'Gagal',cancelled:'Dibatalkan'}
+ return <><div className="eyebrow">PRODUCTION WORKSPACE</div><section className="section-page-title"><div><h1>Produksi Musik</h1><p className="muted">Unggah instrumental dan video latar untuk menyiapkan produksi 1–6 jam.</p></div><span className="page-icon"><AudioLines size={24}/></span></section><div className="production-layout"><form className="production-form" onSubmit={createProduction}><div className="form-heading"><div><h2>Buat produksi baru</h2><p>File asli disimpan secara privat pada penyimpanan akun Anda.</p></div><span className="pill">Upload bahan</span></div><label className="field-label">Nama produksi<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} placeholder="Contoh: Piano Relaxing Music"/></label><label className="field-label">Durasi video akhir<select value={hours} onChange={e=>setHours(e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n} jam</option>)}</select></label><div className="upload-grid"><FilePicker icon={<FileAudio/>} title="Audio instrumental" hint="MP3, WAV, M4A, AAC, FLAC, OGG · Maks. 1 GB" file={audio} accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" onPick={setAudio}/><FilePicker icon={<FileVideo/>} title="Video latar" hint="MP4, MOV, MKV, WEBM · Maks. 2 GB · Disarankan 7–8 menit" file={video} accept=".mp4,.mov,.mkv,.webm,video/*" onPick={setVideo}/></div>{error&&<p className="error form-feedback">{error}</p>}{message&&<p className="success form-feedback"><CheckCircle2 size={16}/>{message}</p>}<button className="primary full" disabled={busy}>{busy?'Mengunggah bahan…':'Simpan bahan produksi'}</button><p className="tiny">Catatan: upload belum menjalankan render. Mesin FFmpeg akan memproses pekerjaan setelah worker dikonfigurasi.</p></form><aside className="production-info"><div className="info-icon"><Clapperboard size={22}/></div><h3>Ketentuan bahan</h3><ul><li>Gunakan audio instrumental yang Anda miliki hak penggunaannya.</li><li>Video latar ideal berdurasi sekitar 7–8 menit.</li><li>Durasi hasil mengikuti panjang audio, bukan panjang video latar.</li><li>File disimpan privat dan hanya dapat diakses akun Anda.</li></ul><div className="info-note"><b>Transisi video</b><p>Worker nantinya akan membuat loop crossfade agar sambungan visual terasa halus.</p></div></aside></div><section className="production-list"><div className="list-heading"><div><h2>Riwayat produksi</h2><p className="muted">Daftar bahan yang pernah Anda simpan.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></div>{loading?<p className="muted">Memuat data…</p>:items.length===0?<div className="empty-state"><FolderOpen size={26}/><b>Belum ada produksi</b><span>Produksi yang Anda simpan akan muncul di sini.</span></div>:<div className="production-table">{items.map(item=><div className="production-row" key={item.id}><div className="row-file"><div className="row-file-icon"><Music2 size={18}/></div><div><b>{item.title}</b><span>{new Date(item.created_at).toLocaleString('id-ID')} · {item.target_duration_hours} jam</span></div></div><span className={'status-pill '+item.status}>{statusLabel[item.status]??item.status}</span></div>)}</div>}</section></>
 }
-
+function FilePicker({icon,title,hint,file,accept,onPick}:{icon:React.ReactNode;title:string;hint:string;file:File|null;accept:string;onPick:(file:File|null)=>void}) {
+ return <label className="file-picker"><input type="file" accept={accept} onChange={e=>onPick(e.target.files?.[0]??null)}/><span className="file-picker-icon">{icon}</span><b>{title}</b><small>{hint}</small>{file?<span className="picked-file"><CheckCircle2 size={14}/>{file.name} · {formatBytes(file.size)}</span>:<span className="choose-file"><CloudUpload size={15}/> Pilih file</span>}</label>
+}
+function formatBytes(n:number){if(n<1024*1024)return (n/1024).toFixed(0)+' KB';return (n/1024/1024/1024>=1?(n/1024/1024/1024).toFixed(2)+' GB':(n/1024/1024).toFixed(1)+' MB')}
 function SectionPage({name}:{name:Menu}) {
-  const copy:Record<Menu,{icon:typeof FolderOpen;title:string;desc:string;items:string[]}> = {
-    Dashboard:{icon:LayoutDashboard,title:'Dashboard',desc:'Ringkasan aktivitas workspace.',items:[]},
-    'Produksi Musik':{icon:AudioLines,title:'Produksi Musik',desc:'Upload audio instrumental dan video latar untuk membuat video berdurasi 1 sampai 6 jam.',items:['Audio instrumental (MP3, WAV, M4A)','Video latar (MP4, MOV) — disarankan 7–8 menit','Durasi output: 1, 2, 3, 4, 5, atau 6 jam']},
-    'Video Jadi':{icon:Film,title:'Video Jadi',desc:'Video yang selesai dirender dan menunggu pemeriksaan metadata serta upload.',items:['Preview video','Edit judul, deskripsi, dan tag AI','Kirim ke channel YouTube']},
-    'Channel YouTube':{icon:Youtube,title:'Channel YouTube',desc:'Hubungkan satu channel YouTube untuk publikasi.',items:['Satu channel aktif','OAuth 2.0','Status koneksi dan izin upload']},
-    Arsip:{icon:Archive,title:'Arsip',desc:'Riwayat video yang sudah berhasil dikirim ke YouTube.',items:['Judul dan metadata','URL YouTube dan tanggal upload','Hapus satu arsip atau hapus banyak arsip']},
-    Pengaturan:{icon:Settings,title:'Pengaturan',desc:'Konfigurasi akun, layanan AI, penyimpanan, dan worker render.',items:['Status Supabase','Konfigurasi AI metadata','Status mesin FFmpeg']},
-  }
-  const data=copy[name], Icon=data.icon
-  return <><div className="eyebrow">INSTRUMENT STUDIO</div><div className="section-page-title"><div><h1>{data.title}</h1><p className="muted">{data.desc}</p></div><span className="page-icon"><Icon size={24}/></span></div><div className="placeholder-panel"><div className="placeholder-symbol"><Icon size={26}/></div><h2>{name==='Produksi Musik'?'Siapkan bahan produksi':name==='Channel YouTube'?'Hubungkan channel Anda':name==='Arsip'?'Arsip publikasi':name==='Video Jadi'?'Belum ada video jadi':'Pengaturan workspace'}</h2><p>Modul ini sudah masuk dalam struktur aplikasi. Integrasi fungsional akan ditambahkan bertahap setelah database, penyimpanan, dan layanan backend disiapkan.</p><ul>{data.items.map(x=><li key={x}>{x}</li>)}</ul><span className="pill">Belum aktif</span></div></>
+ const copy:Record<Menu,{icon:typeof FolderOpen;title:string;desc:string;items:string[]}>={
+ Dashboard:{icon:LayoutDashboard,title:'Dashboard',desc:'Ringkasan aktivitas workspace.',items:[]},
+ 'Produksi Musik':{icon:AudioLines,title:'Produksi Musik',desc:'Upload bahan produksi.',items:[]},
+ 'Video Jadi':{icon:Film,title:'Video Jadi',desc:'Video yang selesai dirender dan menunggu pemeriksaan metadata serta upload.',items:['Preview video','Edit judul, deskripsi, dan tag AI','Kirim ke channel YouTube']},
+ 'Channel YouTube':{icon:Youtube,title:'Channel YouTube',desc:'Hubungkan satu channel YouTube untuk publikasi.',items:['Satu channel aktif','OAuth 2.0','Status koneksi dan izin upload']},
+ Arsip:{icon:Archive,title:'Arsip',desc:'Riwayat video yang sudah berhasil dikirim ke YouTube.',items:['Judul dan metadata','URL YouTube dan tanggal upload','Hapus satu arsip atau hapus banyak arsip']},
+ Pengaturan:{icon:Settings,title:'Pengaturan',desc:'Konfigurasi akun, layanan AI, penyimpanan, dan worker render.',items:['Status Supabase','Konfigurasi AI metadata','Status mesin FFmpeg']}}
+ const data=copy[name],Icon=data.icon
+ return <><div className="eyebrow">INSTRUMENT STUDIO</div><div className="section-page-title"><div><h1>{data.title}</h1><p className="muted">{data.desc}</p></div><span className="page-icon"><Icon size={24}/></span></div><div className="placeholder-panel"><div className="placeholder-symbol"><Icon size={26}/></div><h2>{name==='Channel YouTube'?'Hubungkan channel Anda':name==='Arsip'?'Arsip publikasi':name==='Video Jadi'?'Belum ada video jadi':'Pengaturan workspace'}</h2><p>Modul ini akan diaktifkan setelah integrasi backend dan layanan terkait selesai.</p><ul>{data.items.map(x=><li key={x}>{x}</li>)}</ul><span className="pill">Tahap berikutnya</span></div></>
 }
-
-function SetupNotice() {
-  return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Konfigurasi belum lengkap</h1><p className="muted">Tambahkan VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY pada environment Cloudflare Pages atau file .env.local untuk menjalankan login.</p></div></main>
-}
-
+function SetupNotice(){return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Konfigurasi belum lengkap</h1><p className="muted">Tambahkan VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY pada environment Cloudflare Pages atau file .env.local untuk menjalankan login.</p></div></main>}
 export default App
