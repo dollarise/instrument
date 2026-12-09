@@ -30,3 +30,20 @@ Fondasi frontend sedang dibangun. Pipeline render, OAuth YouTube, dan generator 
 - `VITE_API_BASE_URL` (URL backend/worker, saat tersedia)
 
 Jangan pernah menaruh Supabase secret/service-role key, YouTube client secret, refresh token, atau AI API key pada variabel `VITE_*`.
+
+## Render worker
+
+Implementasi worker FFmpeg tersedia di folder [worker](./worker):
+- Docker image dan Docker Compose.
+- Antrean job dengan RPC database yang hanya dapat dipanggil `service_role`.
+- Lease/heartbeat agar pekerjaan yang terputus dapat diambil ulang.
+- Loop visual crossfade 2 detik, audio diulang hingga durasi pilihan (1–6 jam).
+- Hasil MP4 disimpan di bucket privat `instrument-rendered`.
+
+Baca [panduan deployment worker](./worker/README.md) sebelum mengaktifkan worker. Worker memerlukan server/container host terpisah; Cloudflare Pages hanya menjalankan frontend.
+
+## Status implementasi
+- Frontend upload sumber + riwayat: tahap awal tersedia.
+- Supabase queue/claim RPC: diterapkan dan hak akses RPC diverifikasi.
+- FFmpeg worker: kode awal tersedia; belum diuji render end-to-end pada server produksi.
+- AI metadata, OAuth YouTube, arsip otomatis, dan penghapusan file setelah upload: belum diaktifkan.
