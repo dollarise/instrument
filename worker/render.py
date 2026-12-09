@@ -75,7 +75,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
         "ffmpeg", "-hide_banner", "-y",
         "-stream_loop", "-1", "-i", str(audio_path),
         "-i", str(background_path),
-        "-filter_complex", graph,
+        "-filter_complex_script", str(filter_script_path),
         "-map", video_label, "-map", "0:a:0",
         "-t", str(target_seconds),
         "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
@@ -88,6 +88,8 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = output_path.with_suffix(".ffmpeg.log")
+    filter_script_path = output_path.with_suffix(".filter.txt")
+    filter_script_path.write_text(graph, encoding="utf-8")
     with log_path.open("w+", encoding="utf-8") as log_file:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log_file, text=True, bufsize=1)
         last_percent = -1
@@ -115,6 +117,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
             if process.poll() is None:
                 process.kill()
                 process.wait()
+            filter_script_path.unlink(missing_ok=True)
 
     final_info = probe(output_path)
     final_duration = float(final_info["format"]["duration"])
