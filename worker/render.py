@@ -71,6 +71,11 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
     source_duration = float(video_stream.get("duration") or background_info["format"]["duration"])
     graph, video_label = build_video_filter(source_duration, target_seconds)
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path = output_path.with_suffix(".ffmpeg.log")
+    filter_script_path = output_path.with_suffix(".filter.txt")
+    filter_script_path.write_text(graph, encoding="utf-8")
+
     command = [
         "ffmpeg", "-hide_banner", "-y",
         "-stream_loop", "-1", "-i", str(audio_path),
@@ -86,10 +91,6 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
         str(output_path),
     ]
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path = output_path.with_suffix(".ffmpeg.log")
-    filter_script_path = output_path.with_suffix(".filter.txt")
-    filter_script_path.write_text(graph, encoding="utf-8")
     with log_path.open("w+", encoding="utf-8") as log_file:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log_file, text=True, bufsize=1)
         last_percent = -1
