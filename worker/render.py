@@ -57,8 +57,15 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
     audio_info = probe(audio_path)
     background_info = probe(background_path)
 
-    if not any(stream.get("codec_type") == "audio" for stream in audio_info.get("streams", [])):
+    audio_stream = next((s for s in audio_info.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if not audio_stream:
         raise ValueError("File instrumental tidak memiliki track audio.")
+    audio_duration = float(audio_stream.get("duration") or audio_info["format"]["duration"])
+    if audio_duration + 1 < target_seconds:
+        raise ValueError(
+            f"Durasi audio {audio_duration / 3600:.2f} jam lebih pendek daripada pilihan {target_hours} jam. "
+            "Gunakan file audio dengan durasi yang cukup."
+        )
     video_stream = next((s for s in background_info.get("streams", []) if s.get("codec_type") == "video"), None)
     if not video_stream:
         raise ValueError("File latar tidak memiliki track video.")
@@ -68,7 +75,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
 
     command = [
         "ffmpeg", "-hide_banner", "-y",
-        "-stream_loop", "-1", "-i", str(audio_path),
+        "-i", str(audio_path),
         "-i", str(background_path),
         "-filter_complex", graph,
         "-map", video_label, "-map", "0:a:0",
@@ -117,4 +124,4 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
         raise RuntimeError(
             f"Durasi hasil tidak sesuai: {final_duration:.2f} detik, target {target_seconds} detik."
         )
-    return final_duration
+    return final_duration, audio_duration, source_duration
