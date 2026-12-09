@@ -83,7 +83,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     log_path = output_path.with_suffix(".ffmpeg.log")
-    with log_path.open("w", encoding="utf-8") as log_file:
+    with log_path.open("w+", encoding="utf-8") as log_file:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log_file, text=True, bufsize=1)
         last_percent = -1
         try:
