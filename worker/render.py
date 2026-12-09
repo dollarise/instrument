@@ -19,7 +19,7 @@ def build_video_filter(source_duration: float, target_duration: float, crossfade
 
     if source_duration >= target_duration:
         graph = (
-            f"[0:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,"
+            f"[1:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,"
             "fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,"
             "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vout]"
         )
@@ -28,7 +28,7 @@ def build_video_filter(source_duration: float, target_duration: float, crossfade
     step = source_duration - crossfade
     count = max(2, math.ceil((target_duration - source_duration) / step) + 1)
     split_outputs = "".join(f"[v{i}]" for i in range(count))
-    parts = [f"[0:v]split={count}{split_outputs}"]
+    parts = [f"[1:v]split={count}{split_outputs}"]
 
     for i in range(count):
         parts.append(
@@ -61,11 +61,9 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
     if not audio_stream:
         raise ValueError("File instrumental tidak memiliki track audio.")
     audio_duration = float(audio_stream.get("duration") or audio_info["format"]["duration"])
-    if audio_duration + 1 < target_seconds:
-        raise ValueError(
-            f"Durasi audio {audio_duration / 3600:.2f} jam lebih pendek daripada pilihan {target_hours} jam. "
-            "Gunakan file audio dengan durasi yang cukup."
-        )
+    if audio_duration <= 0:
+        raise ValueError("Durasi file instrumental tidak valid.")
+
     video_stream = next((s for s in background_info.get("streams", []) if s.get("codec_type") == "video"), None)
     if not video_stream:
         raise ValueError("File latar tidak memiliki track video.")
@@ -75,7 +73,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
 
     command = [
         "ffmpeg", "-hide_banner", "-y",
-        "-i", str(audio_path),
+        "-stream_loop", "-1", "-i", str(audio_path),
         "-i", str(background_path),
         "-filter_complex", graph,
         "-map", video_label, "-map", "0:a:0",
