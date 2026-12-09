@@ -1,0 +1,44 @@
+# Instrument Studio Render Worker
+
+Worker ini menjalankan FFmpeg di container terpisah. Jangan jalankan render 1–6 jam di Cloudflare Pages atau browser.
+
+## Persyaratan server
+- Docker Engine + Docker Compose
+- CPU dan RAM memadai untuk encoding video panjang
+- Ruang disk sementara minimal sebesar file sumber + hasil render
+- Koneksi internet stabil ke Supabase
+- FFmpeg tersedia di image worker
+
+## Environment rahasia
+Set environment berikut pada server/container host, bukan pada frontend:
+- `SUPABASE_URL`: URL project Supabase
+- `SUPABASE_SERVICE_ROLE_KEY`: service-role/secret key Supabase. Simpan sebagai secret, jangan commit ke GitHub.
+- `WORKER_ID`: ID unik worker jika menjalankan lebih dari satu instance
+
+Opsional:
+- `POLL_SECONDS=15`
+- `FFMPEG_PRESET=veryfast`
+- `FFMPEG_CRF=23`
+- `WORKER_TMP_DIR=/var/tmp/instrument`
+
+## Menjalankan
+Dari folder `worker`:
+
+```sh
+docker compose up -d --build
+docker compose logs -f
+```
+
+## Cara kerja
+1. Worker memanggil RPC `claim_next_instrument_production` dengan service-role key.
+2. RPC mengunci satu job menggunakan `FOR UPDATE SKIP LOCKED`, lalu memberi lease.
+3. Worker mengunduh audio dan video latar dari bucket private.
+4. FFmpeg mengulang visual dengan crossfade 2 detik, mengulang audio sampai durasi pilihan 1–6 jam, dan meng-encode MP4.
+5. Worker memeriksa durasi hasil, mengunggah MP4 ke bucket `instrument-rendered`, lalu mengubah status produksi menjadi `rendered`.
+6. Jika worker mati, lease akan kedaluwarsa sehingga job dapat diambil worker lain. Job yang gagal dicoba maksimal tiga kali.
+
+## Catatan kapasitas
+Render 6 jam pada 1080p dapat menghasilkan file sangat besar dan memakan waktu CPU/disk. Pantau ruang disk dan batas Storage project. Untuk produksi berbayar/serius, gunakan volume disk persisten berkapasitas besar dan host yang tidak tidur otomatis.
+
+## Status saat ini
+Worker dan antrean database sudah ditulis. Sebelum menjalankan, pasang secret server dan lakukan tes dengan file singkat di environment worker. Upload YouTube dan metadata AI belum termasuk dalam worker ini.
