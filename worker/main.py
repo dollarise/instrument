@@ -121,13 +121,15 @@ def process_job(job):
                     "updated_at": utc_now().isoformat(),
                 })
 
-            duration = render(audio, background, output, hours, progress)
+            duration, audio_duration, background_duration = render(audio, background, output, hours, progress)
             output_path = f"{user_id}/{job_id}/final.mp4"
             upload_result(output_path, output)
             update_job(job_id, {
                 "status": "rendered",
                 "rendered_video_path": output_path,
                 "output_duration_seconds": duration,
+                "audio_duration_seconds": audio_duration,
+                "background_duration_seconds": background_duration,
                 "render_progress": 100,
                 "render_completed_at": utc_now().isoformat(),
                 "lease_expires_at": None,
