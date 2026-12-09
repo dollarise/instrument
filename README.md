@@ -37,7 +37,7 @@ Implementasi worker FFmpeg tersedia di folder [worker](./worker):
 - Docker image dan Docker Compose.
 - Antrean job dengan RPC database yang hanya dapat dipanggil `service_role`.
 - Lease/heartbeat agar pekerjaan yang terputus dapat diambil ulang.
-- Loop visual crossfade 2 detik, audio diulang hingga durasi pilihan (1–6 jam).
+- Loop visual crossfade 2 detik. Audio asli dipertahankan dan harus minimal sepanjang durasi pilihan (1–6 jam).
 - Hasil MP4 disimpan di bucket privat `instrument-rendered`.
 
 Baca [panduan deployment worker](./worker/README.md) sebelum mengaktifkan worker. Worker memerlukan server/container host terpisah; Cloudflare Pages hanya menjalankan frontend.
