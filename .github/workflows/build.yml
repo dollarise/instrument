@@ -18,4 +18,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m py_compile worker/main.py worker/render.py
+      - run: python -m py_compile worker/main.py worker/render.py render-worker/worker.py render-worker/run_once.py render-worker/shorts.py
