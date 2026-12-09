@@ -82,30 +82,34 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
     ]
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-    last_percent = -1
-    try:
-        assert process.stdout is not None
-        for line in process.stdout:
-            line = line.strip()
-            if line.startswith("out_time_ms="):
-                try:
-                    elapsed = int(line.split("=", 1)[1]) / 1_000_000
-                    percent = min(99, int(elapsed / target_seconds * 100))
-                    if percent != last_percent:
-                        progress_callback(percent)
-                        last_percent = percent
-                except ValueError:
-                    pass
-        stderr = process.stderr.read() if process.stderr else ""
-        code = process.wait()
-        if code != 0:
-            raise RuntimeError(f"FFmpeg gagal (exit {code}): {stderr[-4000:]}")
-        progress_callback(100)
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+    log_path = output_path.with_suffix(".ffmpeg.log")
+    with log_path.open("w", encoding="utf-8") as log_file:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log_file, text=True, bufsize=1)
+        last_percent = -1
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                line = line.strip()
+                if line.startswith("out_time_ms="):
+                    try:
+                        elapsed = int(line.split("=", 1)[1]) / 1_000_000
+                        percent = min(99, int(elapsed / target_seconds * 100))
+                        if percent != last_percent:
+                            progress_callback(percent)
+                            last_percent = percent
+                    except ValueError:
+                        pass
+            code = process.wait()
+            if code != 0:
+                log_file.flush()
+                log_file.seek(0)
+                details = log_file.read()[-4000:]
+                raise RuntimeError(f"FFmpeg gagal (exit {code}): {details}")
+            progress_callback(100)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
     final_info = probe(output_path)
     final_duration = float(final_info["format"]["duration"])
