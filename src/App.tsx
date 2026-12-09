@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Archive, AudioLines, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
-import type { User } from '@supabase/supabase-js'\nimport { Upload } from 'tus-js-client'
+import type { User } from '@supabase/supabase-js'
+import { Upload } from 'tus-js-client'
 import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
 
 type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Channel YouTube' | 'Arsip' | 'Pengaturan'
