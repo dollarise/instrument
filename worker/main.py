@@ -1,7 +1,9 @@
 import os
 import socket
 import tempfile
+import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,12 +16,17 @@ SERVICE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 WORKER_ID = os.getenv("WORKER_ID", socket.gethostname())
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "15"))
 OUTPUT_DIR = Path(os.getenv("WORKER_TMP_DIR", "/tmp/instrument-worker"))
-HEADERS = {
-    "apikey": SERVICE_KEY,
-    "Authorization": f"Bearer {SERVICE_KEY}",
-}
+HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
 SESSION = requests.Session()
 SESSION.headers.update(HEADERS)
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def iso_after(seconds):
+    return (utc_now() + timedelta(seconds=seconds)).isoformat()
 
 
 def rest(path):
@@ -27,8 +34,7 @@ def rest(path):
 
 
 def storage_url(bucket, path):
-    encoded = quote(path, safe="/")
-    return f"{SUPABASE_URL}/storage/v1/object/{bucket}/{encoded}"
+    return f"{SUPABASE_URL}/storage/v1/object/{bucket}/{quote(path, safe='/')}"
 
 
 def claim_job():
@@ -50,6 +56,17 @@ def update_job(job_id, payload):
         timeout=30,
     )
     response.raise_for_status()
+
+
+def heartbeat_loop(job_id, stop_event):
+    while not stop_event.wait(60):
+        try:
+            update_job(job_id, {
+                "lease_expires_at": iso_after(600),
+                "updated_at": utc_now().isoformat(),
+            })
+        except Exception as exc:
+            print(f"Heartbeat warning for {job_id}: {exc}", flush=True)
 
 
 def download_source(bucket, path, destination):
@@ -84,51 +101,46 @@ def process_job(job):
     if not job.get("audio_path") or not job.get("background_video_path"):
         raise ValueError("File audio atau video latar belum lengkap.")
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f"instrument-{job_id}-", dir=OUTPUT_DIR) as temp:
-        temp_dir = Path(temp)
-        audio = temp_dir / "source-audio"
-        background = temp_dir / "source-background"
-        output = temp_dir / "final.mp4"
+    stop_heartbeat = threading.Event()
+    heartbeat = threading.Thread(target=heartbeat_loop, args=(job_id, stop_heartbeat), daemon=True)
+    heartbeat.start()
+    try:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f"instrument-{job_id}-", dir=OUTPUT_DIR) as temp:
+            temp_dir = Path(temp)
+            audio = temp_dir / "source-audio"
+            background = temp_dir / "source-background"
+            output = temp_dir / "final.mp4"
 
-        download_source("instrument-audio", job["audio_path"], audio)
-        download_source("instrument-background", job["background_video_path"], background)
+            download_source("instrument-audio", job["audio_path"], audio)
+            download_source("instrument-background", job["background_video_path"], background)
 
-        def progress(percent):
-            now = time.time()
-            if percent in (0, 100) or percent % 2 == 0:
+            def progress(percent):
                 update_job(job_id, {
                     "render_progress": percent,
-                    "lease_expires_at": __import__("datetime").datetime.fromtimestamp(
-                        now + 300, tz=__import__("datetime").timezone.utc
-                    ).isoformat(),
-                    "updated_at": __import__("datetime").datetime.now(
-                        __import__("datetime").timezone.utc
-                    ).isoformat(),
+                    "updated_at": utc_now().isoformat(),
                 })
 
-        duration = render(audio, background, output, hours, progress)
-        output_path = f"{user_id}/{job_id}/final.mp4"
-        upload_result(output_path, output)
-        update_job(job_id, {
-            "status": "rendered",
-            "rendered_video_path": output_path,
-            "output_duration_seconds": duration,
-            "render_progress": 100,
-            "render_completed_at": __import__("datetime").datetime.now(
-                __import__("datetime").timezone.utc
-            ).isoformat(),
-            "lease_expires_at": None,
-            "updated_at": __import__("datetime").datetime.now(
-                __import__("datetime").timezone.utc
-            ).isoformat(),
-        })
+            duration = render(audio, background, output, hours, progress)
+            output_path = f"{user_id}/{job_id}/final.mp4"
+            upload_result(output_path, output)
+            update_job(job_id, {
+                "status": "rendered",
+                "rendered_video_path": output_path,
+                "output_duration_seconds": duration,
+                "render_progress": 100,
+                "render_completed_at": utc_now().isoformat(),
+                "lease_expires_at": None,
+                "updated_at": utc_now().isoformat(),
+            })
+    finally:
+        stop_heartbeat.set()
+        heartbeat.join(timeout=3)
 
 
 def main():
     print(f"Instrument render worker online: {WORKER_ID}", flush=True)
     while True:
-        job = None
         try:
             job = claim_job()
             if not job:
@@ -147,9 +159,7 @@ def main():
                     "error_message": str(exc)[:2000],
                     "lease_expires_at": None,
                     "worker_id": None,
-                    "updated_at": __import__("datetime").datetime.now(
-                        __import__("datetime").timezone.utc
-                    ).isoformat(),
+                    "updated_at": utc_now().isoformat(),
                 })
         except Exception as exc:
             print(f"Worker loop error: {exc}", flush=True)
