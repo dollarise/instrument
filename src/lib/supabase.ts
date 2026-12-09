@@ -1,12 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
-
-export const isSupabaseConfigured = Boolean(url && publishableKey && !publishableKey.includes('replace_me'))
+export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+export const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey && !supabasePublishableKey.includes('replace_me'))
 
 export const supabase = isSupabaseConfigured
-  ? createClient(url!, publishableKey!, {
+  ? createClient(supabaseUrl!, supabasePublishableKey!, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     })
   : null
