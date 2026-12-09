@@ -1,0 +1,20 @@
+services:
+  instrument-render-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      WORKER_ID: instrument-render-01
+      POLL_SECONDS: 15
+      FFMPEG_PRESET: veryfast
+      FFMPEG_CRF: 23
+      WORKER_TMP_DIR: /var/tmp/instrument
+    volumes:
+      - instrument-render-tmp:/var/tmp/instrument
+    init: true
+
+volumes:
+  instrument-render-tmp:
