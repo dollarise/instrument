@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Archive, AudioLines, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
-import type { User } from '@supabase/supabase-js'
-import { isSupabaseConfigured, supabase } from './lib/supabase'
+import type { User } from '@supabase/supabase-js'\nimport { Upload } from 'tus-js-client'
+import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
 
 type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Channel YouTube' | 'Arsip' | 'Pengaturan'
 type Production = { id:string; title:string; status:string; target_duration_hours:number; audio_path:string|null; background_video_path:string|null; created_at:string; error_message:string|null }
@@ -74,10 +74,8 @@ function ProductionPage({user}:{user:User}) {
    try {
      const {error:insertError}=await supabase.from('productions').insert({id,user_id:user.id,title:title.trim()||'Produksi musik baru',status:'draft',target_duration_hours:Number(hours)})
      if(insertError)throw insertError
-     const {error:audioError}=await supabase.storage.from('instrument-audio').upload(audioPath,audio!,{contentType:audio!.type||'audio/mpeg',upsert:false})
-     if(audioError)throw new Error('Upload audio gagal: '+audioError.message)
-     const {error:videoError}=await supabase.storage.from('instrument-background').upload(videoPath,video!,{contentType:video!.type||'video/mp4',upsert:false})
-     if(videoError)throw new Error('Upload video gagal: '+videoError.message)
+     await uploadResumable('instrument-audio',audioPath,audio!)
+     await uploadResumable('instrument-background',videoPath,video!)
      const {error:updateError}=await supabase.from('productions').update({audio_path:audioPath,background_video_path:videoPath,status:'queued'}).eq('id',id)
      if(updateError)throw updateError
      setMessage('Bahan berhasil diunggah dan tersimpan. Produksi menunggu integrasi mesin render.')
@@ -90,6 +88,23 @@ function ProductionPage({user}:{user:User}) {
  }
  const statusLabel:Record<string,string>={draft:'Draft',queued:'Menunggu render',processing:'Sedang diproses',rendered:'Video jadi',uploading:'Mengunggah',uploaded:'Terunggah',failed:'Gagal',cancelled:'Dibatalkan'}
  return <><div className="eyebrow">PRODUCTION WORKSPACE</div><section className="section-page-title"><div><h1>Produksi Musik</h1><p className="muted">Unggah instrumental dan video latar untuk menyiapkan produksi 1–6 jam.</p></div><span className="page-icon"><AudioLines size={24}/></span></section><div className="production-layout"><form className="production-form" onSubmit={createProduction}><div className="form-heading"><div><h2>Buat produksi baru</h2><p>File asli disimpan secara privat pada penyimpanan akun Anda.</p></div><span className="pill">Upload bahan</span></div><label className="field-label">Nama produksi<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} placeholder="Contoh: Piano Relaxing Music"/></label><label className="field-label">Durasi video akhir<select value={hours} onChange={e=>setHours(e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n} jam</option>)}</select></label><div className="upload-grid"><FilePicker icon={<FileAudio/>} title="Audio instrumental" hint="MP3, WAV, M4A, AAC, FLAC, OGG · Maks. 1 GB" file={audio} accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" onPick={setAudio}/><FilePicker icon={<FileVideo/>} title="Video latar" hint="MP4, MOV, MKV, WEBM · Maks. 2 GB · Disarankan 7–8 menit" file={video} accept=".mp4,.mov,.mkv,.webm,video/*" onPick={setVideo}/></div>{error&&<p className="error form-feedback">{error}</p>}{message&&<p className="success form-feedback"><CheckCircle2 size={16}/>{message}</p>}<button className="primary full" disabled={busy}>{busy?'Mengunggah bahan…':'Simpan bahan produksi'}</button><p className="tiny">Catatan: upload belum menjalankan render. Mesin FFmpeg akan memproses pekerjaan setelah worker dikonfigurasi.</p></form><aside className="production-info"><div className="info-icon"><Clapperboard size={22}/></div><h3>Ketentuan bahan</h3><ul><li>Gunakan audio instrumental yang Anda miliki hak penggunaannya.</li><li>Video latar ideal berdurasi sekitar 7–8 menit.</li><li>Durasi hasil mengikuti panjang audio, bukan panjang video latar.</li><li>File disimpan privat dan hanya dapat diakses akun Anda.</li></ul><div className="info-note"><b>Transisi video</b><p>Worker nantinya akan membuat loop crossfade agar sambungan visual terasa halus.</p></div></aside></div><section className="production-list"><div className="list-heading"><div><h2>Riwayat produksi</h2><p className="muted">Daftar bahan yang pernah Anda simpan.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></div>{loading?<p className="muted">Memuat data…</p>:items.length===0?<div className="empty-state"><FolderOpen size={26}/><b>Belum ada produksi</b><span>Produksi yang Anda simpan akan muncul di sini.</span></div>:<div className="production-table">{items.map(item=><div className="production-row" key={item.id}><div className="row-file"><div className="row-file-icon"><Music2 size={18}/></div><div><b>{item.title}</b><span>{new Date(item.created_at).toLocaleString('id-ID')} · {item.target_duration_hours} jam</span></div></div><span className={'status-pill '+item.status}>{statusLabel[item.status]??item.status}</span></div>)}</div>}</section></>
+}
+function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
+ return new Promise(async(resolve,reject)=>{
+  if(!supabase||!supabaseUrl||!supabasePublishableKey){reject(new Error('Supabase belum dikonfigurasi.'));return}
+  const {data,error}=await supabase.auth.getSession()
+  if(error||!data.session?.access_token){reject(new Error('Sesi login tidak tersedia. Silakan masuk kembali.'));return}
+  const task=new Upload(file,{
+   endpoint:supabaseUrl+'/storage/v1/upload/resumable',
+   retryDelays:[0,1000,3000,5000,10000],
+   headers:{authorization:'Bearer '+data.session.access_token,apikey:supabasePublishableKey},
+   metadata:{bucketName:bucket,objectName:path,contentType:file.type||'application/octet-stream',cacheControl:'3600'},
+   chunkSize:6*1024*1024,
+   onError:(err)=>reject(err),
+   onSuccess:()=>resolve(),
+  })
+  task.start()
+ })
 }
 function FilePicker({icon,title,hint,file,accept,onPick}:{icon:React.ReactNode;title:string;hint:string;file:File|null;accept:string;onPick:(file:File|null)=>void}) {
  return <label className="file-picker"><input type="file" accept={accept} onChange={e=>onPick(e.target.files?.[0]??null)}/><span className="file-picker-icon">{icon}</span><b>{title}</b><small>{hint}</small>{file?<span className="picked-file"><CheckCircle2 size={14}/>{file.name} · {formatBytes(file.size)}</span>:<span className="choose-file"><CloudUpload size={15}/> Pilih file</span>}</label>
