@@ -36,7 +36,7 @@ function App() {
   }
   if (!isSupabaseConfigured) return <SetupNotice />
   if (!user) return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Masuk ke ruang produksi</h1><p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p><form onSubmit={signIn} className="login-form"><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>{authError && <p className="error">{authError}</p>}<button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button></form><p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p></div></main>
-  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:<SectionPage name={active}/>}</div></main></div>
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:<SectionPage name={active}/>}</div></main></div>
 }
 
 function Dashboard({onStart}:{onStart:()=>void}) {
@@ -106,6 +106,34 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
   })
   task.start()
  })
+}
+function ReadyVideosPage() {
+ const [videos,setVideos]=useState<{id:string;title:string;rendered_video_path:string;created_at:string;target_duration_hours:number;output_duration_seconds:number|null}[]>([])
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const load=useCallback(async()=>{
+  if(!supabase)return
+  setLoading(true);setError('')
+  const {data,error}=await supabase.from('productions').select('id,title,rendered_video_path,created_at,target_duration_hours,output_duration_seconds').eq('status','rendered').not('rendered_video_path','is',null).order('render_completed_at',{ascending:false})
+  if(error){setError(error.message);setVideos([])}else setVideos(data??[])
+  setLoading(false)
+ },[])
+ useEffect(()=>{void load()},[load])
+ const [urls,setUrls]=useState<Record<string,string>>({})
+ useEffect(()=>{
+  let active=true
+  async function sign(){
+   if(!supabase)return
+   const entries=await Promise.all(videos.map(async v=>{
+    const {data,error}=await supabase!.storage.from('instrument-rendered').createSignedUrl(v.rendered_video_path,3600)
+    return [v.id,error? '':data.signedUrl] as const
+   }))
+   if(active)setUrls(Object.fromEntries(entries))
+  }
+  if(videos.length)void sign();else setUrls({})
+  return ()=>{active=false}
+ },[videos])
+ return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render sebelum metadata AI dan publikasi ke YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender oleh worker FFmpeg akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=><article className="ready-video-card" key={v.id}>{urls[v.id]?<video controls preload="metadata" src={urls[v.id]}/>:<div className="video-loading">Mempersiapkan pratinjau…</div>}<div className="ready-video-copy"><b>{v.title}</b><span>{v.target_duration_hours} jam · {new Date(v.created_at).toLocaleString('id-ID')}</span><small>Hasil render siap diperiksa. Metadata AI dan upload YouTube akan diaktifkan pada tahap berikutnya.</small></div></article>)}</div>}</>
 }
 function FilePicker({icon,title,hint,file,accept,onPick}:{icon:React.ReactNode;title:string;hint:string;file:File|null;accept:string;onPick:(file:File|null)=>void}) {
  return <label className="file-picker"><input type="file" accept={accept} onChange={e=>onPick(e.target.files?.[0]??null)}/><span className="file-picker-icon">{icon}</span><b>{title}</b><small>{hint}</small>{file?<span className="picked-file"><CheckCircle2 size={14}/>{file.name} · {formatBytes(file.size)}</span>:<span className="choose-file"><CloudUpload size={15}/> Pilih file</span>}</label>
