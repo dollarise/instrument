@@ -24,6 +24,9 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.GOOGLE_OAUTH_REFRESH_TOKEN }}
       WORKER_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
       POLL_SECONDS: "5"
       FFMPEG_PRESET: veryfast
@@ -53,6 +56,9 @@ jobs:
         run: |
           test -n "$SUPABASE_URL" || (echo "Missing repository secret: SUPABASE_URL" && exit 1)
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing repository secret: SUPABASE_SERVICE_ROLE_KEY" && exit 1)
+          test -n "$GOOGLE_OAUTH_CLIENT_ID" || (echo "Missing repository secret: GOOGLE_OAUTH_CLIENT_ID" && exit 1)
+          test -n "$GOOGLE_OAUTH_CLIENT_SECRET" || (echo "Missing repository secret: GOOGLE_OAUTH_CLIENT_SECRET" && exit 1)
+          test -n "$GOOGLE_OAUTH_REFRESH_TOKEN" || (echo "Missing repository secret: GOOGLE_OAUTH_REFRESH_TOKEN" && exit 1)
 
       - name: Run one queued render
         run: python render-worker/run_once.py
