@@ -5,10 +5,16 @@ claimed job when GitHub sends SIGTERM/SIGINT so it is not stranded as
 "processing" after a hosted runner is stopped.
 """
 import signal
+import sys
+from pathlib import Path
 
-# render-worker is the script directory; worker/ is added for the canonical
-# implementation module. Import "main", not "worker": the latter resolves to
-# this adapter file when this script is executed directly.
+# Running this file directly puts render-worker/ (not the repository root's
+# worker/ directory) on sys.path. Add worker/ so "main" resolves to
+# worker/main.py, avoiding the render-worker/worker.py adapter self-import.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+WORKER_MODULE_DIR = REPOSITORY_ROOT / "worker"
+sys.path.insert(0, str(WORKER_MODULE_DIR))
+
 from main import claim_job, process_job, update_job, utc_now
 
 
