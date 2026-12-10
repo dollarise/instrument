@@ -11,7 +11,7 @@ def duration(path, kind):
     if value<=0: raise ValueError(f"Durasi file {path.name} tidak valid.")
     return value
 
-def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None):
+def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None):
     target=int(target_hours)*3600
     if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
     track_durations=[duration(p,"audio") for p in audio_paths]
@@ -20,10 +20,18 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     rain_index=len(audio_paths) if rain_path else None
     video_index=len(audio_paths)+(1 if rain_path else 0)
     fade_between=8.0
-    slot=target/len(audio_paths); filters=[]; labels=[]
+    weights=track_weights or [1.0]*len(audio_paths)
+    if len(weights)!=len(audio_paths) or any(float(w)<=0 for w in weights):
+        raise ValueError("Bobot durasi timeline tidak valid.")
+    total_weight=sum(float(w) for w in weights)
+    boundaries=[0.0]
+    for weight in weights:
+        boundaries.append(boundaries[-1]+target*float(weight)/total_weight)
+    boundaries[-1]=float(target)
+    filters=[]; labels=[]
     for i,source_duration in enumerate(track_durations):
-        start=max(0.0,i*slot-(fade_between if i else 0.0))
-        end=target if i==len(audio_paths)-1 else min(target,(i+1)*slot)
+        start=max(0.0,boundaries[i]-(fade_between if i else 0.0))
+        end=boundaries[i+1]
         span=end-start
         loop_fade=min(fade_between,max(0.5,source_duration/5),span/4)
         repeats=max(1,int(__import__("math").ceil((span-loop_fade)/max(0.5,source_duration-loop_fade))))
