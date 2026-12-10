@@ -11,12 +11,45 @@ def duration(path, kind):
     if value<=0: raise ValueError(f"Durasi file {path.name} tidak valid.")
     return value
 
+def make_seamless_background(source_path, destination_path, source_duration):
+    # Build a loop whose last frame blends back into the first visible frame.
+    if source_duration <= 4.5:
+        return source_path
+    fade = 2.0
+    body_end = source_duration - fade
+    graph = (
+        "[0:v]split=3[whole][tail][head];"
+        f"[whole]trim=start={fade}:end={body_end:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[body];"
+        f"[tail]trim=start={body_end:.3f}:end={source_duration:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[tailclip];"
+        f"[head]trim=start=0:end={fade},setpts=PTS-STARTPTS,fps=30,settb=AVTB[headclip];"
+        f"[tailclip][headclip]xfade=transition=fade:duration={fade}:offset=0[blend];"
+        "[body][blend]concat=n=2:v=1:a=0[outv]"
+    )
+    log_path = destination_path.with_suffix(".loop.log")
+    command = [
+        "ffmpeg", "-hide_banner", "-y", "-i", str(source_path),
+        "-filter_complex", graph, "-map", "[outv]", "-an",
+        "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
+        "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(destination_path),
+    ]
+    with log_path.open("w+", encoding="utf-8") as log_file:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log_file, text=True)
+        if result.returncode:
+            log_file.flush()
+            log_file.seek(0)
+            raise RuntimeError(f"Gagal membuat loop visual crossfade: {log_file.read()[-3000:]}")
+    return destination_path
+
 def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None):
     target=int(target_hours)*3600
     if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
     track_durations=[duration(p,"audio") for p in audio_paths]
     bg_duration=duration(background_path,"video")
     if rain_path: duration(rain_path,"audio")
+    seamless_background=make_seamless_background(
+        background_path, output_path.with_name("background-seamless.mp4"), bg_duration
+    )
     rain_index=len(audio_paths) if rain_path else None
     video_index=len(audio_paths)+(1 if rain_path else 0)
     fade_between=8.0
@@ -57,7 +90,7 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     cmd=["ffmpeg","-hide_banner","-y"]
     for p in audio_paths: cmd += ["-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
-    cmd += ["-stream_loop","-1","-i",str(background_path),"-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats",str(output_path)]
+    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
