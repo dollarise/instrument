@@ -1,20 +1,15 @@
 import json, os, subprocess
 from pathlib import Path
 
-
 def probe(path):
-    result = subprocess.run(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],check=True,capture_output=True,text=True)
-    return json.loads(result.stdout)
-
+    return json.loads(subprocess.run(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],check=True,capture_output=True,text=True).stdout)
 
 def duration(path, kind):
-    info=probe(path)
-    stream=next((s for s in info.get("streams",[]) if s.get("codec_type")==kind),None)
+    info=probe(path); stream=next((s for s in info.get("streams",[]) if s.get("codec_type")==kind),None)
     if not stream: raise ValueError(f"File {path.name} tidak memiliki track {kind}.")
     value=float(stream.get("duration") or info["format"]["duration"])
     if value<=0: raise ValueError(f"Durasi file {path.name} tidak valid.")
     return value
-
 
 def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None):
     target=int(target_hours)*3600
@@ -22,27 +17,23 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     track_durations=[duration(p,"audio") for p in audio_paths]
     bg_duration=duration(background_path,"video")
     if rain_path: duration(rain_path,"audio")
-
     rain_index=len(audio_paths) if rain_path else None
     video_index=len(audio_paths)+(1 if rain_path else 0)
-    crossfade=min(12.0,max(2.0,target/max(20,len(audio_paths)*20)))
-    slot=target/len(audio_paths)
-    filters=[]; labels=[]
+    fade=min(12.0,max(2.0,target/max(20,len(audio_paths)*20)))
+    slot=target/len(audio_paths); filters=[]; labels=[]
     for i,_ in enumerate(audio_paths):
-        start=max(0.0,i*slot-(crossfade if i else 0.0))
+        start=max(0.0,i*slot-(fade if i else 0.0))
         end=target if i==len(audio_paths)-1 else min(target,(i+1)*slot)
-        span=end-start; fade=min(crossfade,span/3)
-        filters.append(f"[{i}:a]atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={fade:.3f},afade=t=out:st={max(0,span-fade):.3f}:d={fade:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[m{i}]")
+        span=end-start; f=min(fade,span/3)
+        filters.append(f"[{i}:a]atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={f:.3f},afade=t=out:st={max(0,span-f):.3f}:d={f:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[m{i}]")
         labels.append(f"[m{i}]")
     if rain_path:
         filters.append(f"[{rain_index}:a]atrim=duration={target:.3f},asetpts=PTS-STARTPTS,volume=0.28[rain]")
         labels.append("[rain]")
     filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
     filters.append(f"[{video_index}:v]fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,trim=duration={target:.3f},setpts=PTS-STARTPTS[vout]")
-    graph=";".join(filters)
-    output_path.parent.mkdir(parents=True,exist_ok=True)
-    log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt")
-    script.write_text(graph,encoding="utf-8")
+    graph=";".join(filters); output_path.parent.mkdir(parents=True,exist_ok=True)
+    log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt"); script.write_text(graph,encoding="utf-8")
     cmd=["ffmpeg","-hide_banner","-y"]
     for p in audio_paths: cmd += ["-stream_loop","-1","-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
