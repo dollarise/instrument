@@ -108,13 +108,13 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 function ReadyVideosPage() {
- const [videos,setVideos]=useState<{id:string;title:string;rendered_video_path:string;created_at:string;target_duration_hours:number;output_duration_seconds:number|null}[]>([])
+ const [videos,setVideos]=useState<{id:string;title:string;drive_file_id:string;created_at:string;target_duration_hours:number;output_duration_seconds:number|null}[]>([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
-  const {data,error}=await supabase.from('productions').select('id,title,rendered_video_path,created_at,target_duration_hours,output_duration_seconds').eq('status','rendered').not('rendered_video_path','is',null).order('render_completed_at',{ascending:false})
+  const {data,error}=await supabase.from('productions').select('id,title,drive_file_id,created_at,target_duration_hours,output_duration_seconds').eq('status','rendered').not('drive_file_id','is',null).order('render_completed_at',{ascending:false})
   if(error){setError(error.message);setVideos([])}else setVideos(data??[])
   setLoading(false)
  },[])
