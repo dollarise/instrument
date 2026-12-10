@@ -166,8 +166,19 @@ def process_job(job):
     hours = int(job["target_duration_hours"])
     if hours < 1 or hours > 6:
         raise ValueError("Durasi produksi harus 1 sampai 6 jam.")
-    if not job.get("audio_path") or not job.get("background_video_path"):
-        raise ValueError("File audio atau video latar belum lengkap.")
+    if not job.get("background_video_path"):
+        raise ValueError("File video latar belum lengkap.")
+    metadata = job.get("metadata") or {}
+    track_items = metadata.get("audio_tracks") if isinstance(metadata, dict) else None
+    track_paths = [item.get("path") for item in track_items or [] if isinstance(item, dict) and item.get("path")]
+    if not track_paths and job.get("audio_path"):
+        track_paths = [job["audio_path"]]
+    if not track_paths:
+        raise ValueError("Minimal satu file bagian musik harus tersedia.")
+    rain_source = metadata.get("rain_path") if isinstance(metadata, dict) else None
+    for source_path in track_paths + ([rain_source] if rain_source else []) + [job["background_video_path"]]:
+        if not isinstance(source_path, str) or not source_path.startswith(f"{user_id}/"):
+            raise ValueError("Path sumber tidak sesuai dengan pemilik produksi.")
 
     stop_heartbeat = threading.Event()
     heartbeat = threading.Thread(target=heartbeat_loop, args=(job_id, stop_heartbeat), daemon=True)
@@ -176,11 +187,17 @@ def process_job(job):
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f"instrument-{job_id}-", dir=OUTPUT_DIR) as temp:
             temp_dir = Path(temp)
-            audio = temp_dir / "source-audio"
+            audio_paths = []
+            for index, source_path in enumerate(track_paths):
+                local_audio = temp_dir / f"music-{index:02d}"
+                download_source("instrument-audio", source_path, local_audio)
+                audio_paths.append(local_audio)
+            rain_audio = None
+            if rain_source:
+                rain_audio = temp_dir / "rain-atmosphere"
+                download_source("instrument-audio", rain_source, rain_audio)
             background = temp_dir / "source-background"
             output = temp_dir / "final.mp4"
-
-            download_source("instrument-audio", job["audio_path"], audio)
             download_source("instrument-background", job["background_video_path"], background)
 
             def progress(percent):
@@ -189,7 +206,9 @@ def process_job(job):
                     "updated_at": utc_now().isoformat(),
                 })
 
-            duration, audio_duration, background_duration = render(audio, background, output, hours, progress)
+            duration, audio_duration, background_duration = render(
+                audio_paths, background, output, hours, progress, rain_path=rain_audio
+            )
             drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
             update_job(job_id, {
                 "status": "rendered",
