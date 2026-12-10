@@ -1,0 +1,4 @@
+.env
+*.ffmpeg.log
+*.filter.txt
+__pycache__/

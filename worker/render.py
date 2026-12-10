@@ -1,114 +1,112 @@
-import json
-import os
-import subprocess
+import json, os, subprocess
 from pathlib import Path
 
+def probe(path):
+    return json.loads(subprocess.run(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],check=True,capture_output=True,text=True).stdout)
 
-def probe(path: Path) -> dict:
-    result = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
-        check=True, capture_output=True, text=True,
-    )
-    return json.loads(result.stdout)
+def duration(path, kind):
+    info=probe(path); stream=next((s for s in info.get("streams",[]) if s.get("codec_type")==kind),None)
+    if not stream: raise ValueError(f"File {path.name} tidak memiliki track {kind}.")
+    value=float(stream.get("duration") or info["format"]["duration"])
+    if value<=0: raise ValueError(f"Durasi file {path.name} tidak valid.")
+    return value
 
-
-def build_video_filter(source_duration: float, target_duration: float, crossfade: float = 2.0):
-    """Build a constant-size filter graph for a background input looped by FFmpeg.
-
-    The previous implementation split the input once per loop and chained hundreds
-    of xfade filters. That graph grows with the requested output duration and can
-    overwhelm FFmpeg for short source clips. Input looping is now handled by
-    -stream_loop, so the filter graph stays small regardless of target duration.
-    """
-    if source_duration <= 0:
-        raise ValueError("Durasi video latar tidak valid.")
-
+def make_seamless_background(source_path, destination_path, source_duration):
+    # Build a loop whose last frame blends back into the first visible frame.
+    if source_duration <= 4.5:
+        return source_path
+    fade = 2.0
+    body_end = source_duration - fade
     graph = (
-        "[1:v]fps=30,"
-        "scale=1920:1080:force_original_aspect_ratio=decrease,"
-        "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,"
-        "setsar=1,format=yuv420p,"
-        f"trim=duration={target_duration:.3f},"
-        "setpts=PTS-STARTPTS[vout]"
+        "[0:v]split=3[whole][tail][head];"
+        f"[whole]trim=start={fade}:end={body_end:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[body];"
+        f"[tail]trim=start={body_end:.3f}:end={source_duration:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[tailclip];"
+        f"[head]trim=start=0:end={fade},setpts=PTS-STARTPTS,fps=30,settb=AVTB[headclip];"
+        f"[tailclip][headclip]xfade=transition=fade:duration={fade}:offset=0[blend];"
+        "[body][blend]concat=n=2:v=1:a=0[outv]"
     )
-    return graph, "[vout]"
-
-
-def render(audio_path: Path, background_path: Path, output_path: Path, target_hours: int, progress_callback):
-    target_seconds = int(target_hours) * 3600
-    audio_info = probe(audio_path)
-    background_info = probe(background_path)
-
-    audio_stream = next((s for s in audio_info.get("streams", []) if s.get("codec_type") == "audio"), None)
-    if not audio_stream:
-        raise ValueError("File instrumental tidak memiliki track audio.")
-    audio_duration = float(audio_stream.get("duration") or audio_info["format"]["duration"])
-    if audio_duration <= 0:
-        raise ValueError("Durasi file instrumental tidak valid.")
-
-    video_stream = next((s for s in background_info.get("streams", []) if s.get("codec_type") == "video"), None)
-    if not video_stream:
-        raise ValueError("File latar tidak memiliki track video.")
-
-    source_duration = float(video_stream.get("duration") or background_info["format"]["duration"])
-    if source_duration <= 0:
-        raise ValueError("Durasi video latar tidak valid.")
-
-    graph, video_label = build_video_filter(source_duration, target_seconds)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path = output_path.with_suffix(".ffmpeg.log")
-    filter_script_path = output_path.with_suffix(".filter.txt")
-    filter_script_path.write_text(graph, encoding="utf-8")
-
+    log_path = destination_path.with_suffix(".loop.log")
     command = [
-        "ffmpeg", "-hide_banner", "-y",
-        "-stream_loop", "-1", "-i", str(audio_path),
-        "-stream_loop", "-1", "-i", str(background_path),
-        "-filter_complex_script", str(filter_script_path),
-        "-map", video_label, "-map", "0:a:0",
-        "-t", str(target_seconds),
+        "ffmpeg", "-hide_banner", "-y", "-i", str(source_path),
+        "-filter_complex", graph, "-map", "[outv]", "-an",
         "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
         "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-        "-movflags", "+faststart",
-        "-progress", "pipe:1", "-nostats",
-        str(output_path),
+        "-movflags", "+faststart", str(destination_path),
     ]
-
     with log_path.open("w+", encoding="utf-8") as log_file:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log_file, text=True, bufsize=1)
-        last_percent = -1
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log_file, text=True)
+        if result.returncode:
+            log_file.flush()
+            log_file.seek(0)
+            raise RuntimeError(f"Gagal membuat loop visual crossfade: {log_file.read()[-3000:]}")
+    return destination_path
+
+def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None):
+    target=int(target_hours)*3600
+    if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
+    track_durations=[duration(p,"audio") for p in audio_paths]
+    bg_duration=duration(background_path,"video")
+    if rain_path: duration(rain_path,"audio")
+    seamless_background=make_seamless_background(
+        background_path, output_path.with_name("background-seamless.mp4"), bg_duration
+    )
+    rain_index=len(audio_paths) if rain_path else None
+    video_index=len(audio_paths)+(1 if rain_path else 0)
+    fade_between=8.0
+    weights=track_weights or [1.0]*len(audio_paths)
+    if len(weights)!=len(audio_paths) or any(float(w)<=0 for w in weights):
+        raise ValueError("Bobot durasi timeline tidak valid.")
+    total_weight=sum(float(w) for w in weights)
+    boundaries=[0.0]
+    for weight in weights:
+        boundaries.append(boundaries[-1]+target*float(weight)/total_weight)
+    boundaries[-1]=float(target)
+    filters=[]; labels=[]
+    for i,source_duration in enumerate(track_durations):
+        start=max(0.0,boundaries[i]-(fade_between if i else 0.0))
+        end=boundaries[i+1]
+        span=end-start
+        loop_fade=min(fade_between,max(0.5,source_duration/5),span/4)
+        repeats=max(1,int(__import__("math").ceil((span-loop_fade)/max(0.5,source_duration-loop_fade))))
+        split_labels="".join(f"[part{i}_{n}]" for n in range(repeats))
+        filters.append(f"[{i}:a]asplit={repeats}{split_labels}")
+        for n in range(repeats):
+            filters.append(f"[part{i}_{n}]atrim=duration={source_duration:.3f},asetpts=PTS-STARTPTS[clip{i}_{n}]")
+        current=f"[clip{i}_0]"
+        for n in range(1,repeats):
+            out=f"[join{i}_{n}]"
+            filters.append(f"{current}[clip{i}_{n}]acrossfade=d={loop_fade:.3f}:c1=tri:c2=tri{out}")
+            current=out
+        fade_out=min(8.0,span/5)
+        filters.append(f"{current}atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={fade_out:.3f},afade=t=out:st={max(0,span-fade_out):.3f}:d={fade_out:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[music{i}]")
+        labels.append(f"[music{i}]")
+    if rain_path:
+        filters.append(f"[{rain_index}:a]atrim=duration={target:.3f},asetpts=PTS-STARTPTS,volume=0.28[rain]")
+        labels.append("[rain]")
+    filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
+    filters.append(f"[{video_index}:v]fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,trim=duration={target:.3f},setpts=PTS-STARTPTS[vout]")
+    graph=";".join(filters); output_path.parent.mkdir(parents=True,exist_ok=True)
+    log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt"); script.write_text(graph,encoding="utf-8")
+    cmd=["ffmpeg","-hide_banner","-y"]
+    for p in audio_paths: cmd += ["-i",str(p)]
+    if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
+    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats",str(output_path)]
+    with log.open("w+",encoding="utf-8") as lf:
+        proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
-            assert process.stdout is not None
-            for line in process.stdout:
-                line = line.strip()
+            for line in proc.stdout or []:
                 if line.startswith("out_time_ms="):
                     try:
-                        elapsed = int(line.split("=", 1)[1]) / 1_000_000
-                        percent = min(99, int(elapsed / target_seconds * 100))
-                        if percent != last_percent:
-                            progress_callback(percent)
-                            last_percent = percent
-                    except ValueError:
-                        pass
-            code = process.wait()
-            if code != 0:
-                log_file.flush()
-                log_file.seek(0)
-                details = log_file.read()[-4000:]
-                raise RuntimeError(f"FFmpeg gagal (exit {code}): {details}")
+                        pct=min(99,int((int(line.split("=",1)[1])/1_000_000)/target*100))
+                        if pct!=last: progress_callback(pct); last=pct
+                    except ValueError: pass
+            code=proc.wait()
+            if code:
+                lf.flush(); lf.seek(0); raise RuntimeError(f"FFmpeg gagal (exit {code}): {lf.read()[-4000:]}")
             progress_callback(100)
         finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            filter_script_path.unlink(missing_ok=True)
-
-    final_info = probe(output_path)
-    final_duration = float(final_info["format"]["duration"])
-    if abs(final_duration - target_seconds) > 1.0:
-        raise RuntimeError(
-            f"Durasi hasil tidak sesuai: {final_duration:.2f} detik, target {target_seconds} detik."
-        )
-    return final_duration, audio_duration, source_duration
+            if proc.poll() is None: proc.kill(); proc.wait()
+            script.unlink(missing_ok=True)
+    final=float(probe(output_path)["format"]["duration"])
+    if abs(final-target)>1: raise RuntimeError(f"Durasi hasil tidak sesuai: {final:.2f} detik, target {target} detik.")
+    return final,max(track_durations),bg_duration
