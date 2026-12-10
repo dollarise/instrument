@@ -29,6 +29,17 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
+## Audio timeline multi-bagian
+
+Produksi baru dapat menyimpan manifest audio di kolom `productions.metadata`:
+- `audio_tracks`: array objek `{ "path": "...", "duration_weight": 1 }` dalam urutan timeline.
+- `rain_path`: path opsional untuk lapisan hujan yang diputar sepanjang video.
+- Jika tepat enam track diunggah melalui frontend, bobot default Stillora adalah 5:25:30:30:25:5. Jumlah track lain dibagi rata.
+- Setiap track pendek diulang menggunakan FFmpeg `acrossfade` internal, lalu tiap bagian disambung dengan crossfade antarbagian.
+- Produksi lama tetap didukung melalui kolom `audio_path` ketika manifest `audio_tracks` tidak ada.
+
+Semua path audio harus berada di folder milik `user_id` produksi dan tetap di bucket privat `instrument-audio`.
+
 ## Cara kerja
 1. Worker memanggil RPC `claim_next_instrument_production` dengan service-role key.
 2. RPC mengunci satu job menggunakan `FOR UPDATE SKIP LOCKED`, lalu memberi lease.
