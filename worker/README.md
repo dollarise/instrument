@@ -10,10 +10,13 @@ Worker ini menjalankan FFmpeg di container terpisah. Jangan jalankan render 1–
 - FFmpeg tersedia di image worker
 
 ## Environment rahasia
-Set environment berikut pada server/container host, bukan pada frontend:
+Di server/container host, salin `.env.example` menjadi `.env`, lalu isi:
 - `SUPABASE_URL`: URL project Supabase
-- `SUPABASE_SERVICE_ROLE_KEY`: service-role/secret key Supabase. Simpan sebagai secret, jangan commit ke GitHub.
-- `WORKER_ID`: ID unik worker jika menjalankan lebih dari satu instance
+- `SUPABASE_SERVICE_ROLE_KEY`: service-role/secret key Supabase
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`: kredensial OAuth untuk mengirim hasil render ke Google Drive
+
+`worker/.env` tidak boleh di-commit atau dibagikan. File tersebut sudah masuk daftar `.gitignore`. Jangan pernah menaruh kredensial ini pada frontend atau variabel `VITE_*`.
+
 
 Opsional:
 - `POLL_SECONDS=15`
