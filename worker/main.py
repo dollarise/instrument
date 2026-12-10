@@ -170,9 +170,12 @@ def process_job(job):
         raise ValueError("File video latar belum lengkap.")
     metadata = job.get("metadata") or {}
     track_items = metadata.get("audio_tracks") if isinstance(metadata, dict) else None
-    track_paths = [item.get("path") for item in track_items or [] if isinstance(item, dict) and item.get("path")]
+    valid_items = [item for item in (track_items or []) if isinstance(item, dict) and item.get("path")]
+    track_paths = [item["path"] for item in valid_items]
+    track_weights = [float(item.get("duration_weight") or 1) for item in valid_items]
     if not track_paths and job.get("audio_path"):
         track_paths = [job["audio_path"]]
+        track_weights = [1.0]
     if not track_paths:
         raise ValueError("Minimal satu file bagian musik harus tersedia.")
     rain_source = metadata.get("rain_path") if isinstance(metadata, dict) else None
@@ -207,7 +210,7 @@ def process_job(job):
                 })
 
             duration, audio_duration, background_duration = render(
-                audio_paths, background, output, hours, progress, rain_path=rain_audio
+                audio_paths, background, output, hours, progress, rain_path=rain_audio, track_weights=track_weights
             )
             drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
             update_job(job_id, {
