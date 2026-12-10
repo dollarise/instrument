@@ -14,6 +14,10 @@ from render import render
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 WORKER_ID = os.getenv("WORKER_ID", socket.gethostname())
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "")
+GOOGLE_REFRESH_TOKEN = os.getenv("GOOGLE_OAUTH_REFRESH_TOKEN", "")
+DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "15"))
 OUTPUT_DIR = Path(os.getenv("WORKER_TMP_DIR", "/tmp/instrument-worker"))
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
@@ -78,18 +82,82 @@ def download_source(bucket, path, destination):
                 target.write(chunk)
 
 
-def upload_result(path, local_file):
-    headers = dict(HEADERS)
-    headers["Content-Type"] = "video/mp4"
-    headers["x-upsert"] = "true"
-    with local_file.open("rb") as source:
-        response = SESSION.post(
-            storage_url("instrument-rendered", path),
-            data=source,
-            headers=headers,
-            timeout=(60, 3600),
-        )
+def google_access_token():
+    if not all((GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN)):
+        raise RuntimeError("Google Drive belum dikonfigurasi: periksa tiga secret OAuth di GitHub.")
+    response = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_CLIENT_SECRET,
+            "refresh_token": GOOGLE_REFRESH_TOKEN,
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
     response.raise_for_status()
+    token = response.json().get("access_token")
+    if not token:
+        raise RuntimeError("Google OAuth tidak mengembalikan access token.")
+    return token
+
+
+def upload_result_to_drive(local_file, production_title, production_id):
+    token = google_access_token()
+    file_name = f"{production_title[:120]} - {production_id[:8]}.mp4"
+    size = local_file.stat().st_size
+    metadata = {"name": file_name, "mimeType": "video/mp4"}
+    response = requests.post(
+        "https://www.googleapis.com/upload/drive/v3/files",
+        params={"uploadType": "resumable", "fields": "id,name,mimeType,webViewLink"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "video/mp4",
+            "X-Upload-Content-Length": str(size),
+        },
+        json=metadata,
+        timeout=60,
+    )
+    response.raise_for_status()
+    upload_url = response.headers.get("Location")
+    if not upload_url:
+        raise RuntimeError("Google Drive tidak memberikan URL upload resumable.")
+
+    uploaded = 0
+    with local_file.open("rb") as source:
+        while uploaded < size:
+            chunk = source.read(DRIVE_UPLOAD_CHUNK)
+            if not chunk:
+                break
+            end = uploaded + len(chunk) - 1
+            part = requests.put(
+                upload_url,
+                data=chunk,
+                headers={
+                    "Content-Length": str(len(chunk)),
+                    "Content-Range": f"bytes {uploaded}-{end}/{size}",
+                },
+                timeout=(60, 600),
+            )
+            if part.status_code in (200, 201):
+                result = part.json()
+                return {
+                    "id": result["id"],
+                    "name": result.get("name", file_name),
+                    "mimeType": result.get("mimeType", "video/mp4"),
+                    "webViewLink": result.get("webViewLink", ""),
+                }
+            if part.status_code == 308:
+                range_header = part.headers.get("Range", "")
+                if range_header.startswith("bytes=0-"):
+                    uploaded = int(range_header.split("-", 1)[1]) + 1
+                else:
+                    uploaded = end + 1
+                source.seek(uploaded)
+                continue
+            part.raise_for_status()
+    raise RuntimeError("Upload Google Drive berhenti sebelum file selesai dikirim.")
 
 
 def process_job(job):
@@ -122,11 +190,14 @@ def process_job(job):
                 })
 
             duration, audio_duration, background_duration = render(audio, background, output, hours, progress)
-            output_path = f"{user_id}/{job_id}/final.mp4"
-            upload_result(output_path, output)
+            drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
             update_job(job_id, {
                 "status": "rendered",
-                "rendered_video_path": output_path,
+                "rendered_video_path": None,
+                "drive_file_id": drive_file["id"],
+                "drive_file_name": drive_file["name"],
+                "drive_mime_type": drive_file["mimeType"],
+                "drive_web_view_link": drive_file.get("webViewLink") or None,
                 "output_duration_seconds": duration,
                 "audio_duration_seconds": audio_duration,
                 "background_duration_seconds": background_duration,
