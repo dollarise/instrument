@@ -1,12 +1,16 @@
 """Entry point used by .github/workflows/render.yml.
 
-If GitHub stops the runner (SIGTERM/SIGINT), release the claimed production
-back to the queue instead of leaving it stuck in "processing" until its lease
-expires. The render subprocess is terminated by render()'s finally block.
+Reuse the canonical worker implementation in worker/main.py. Release a
+claimed job when GitHub sends SIGTERM/SIGINT so it is not stranded as
+"processing" after a hosted runner is stopped.
 """
 import signal
 
-from worker import WORKER_ID, claim_job, process_job, update_job, utc_now
+# render-worker is the script directory; worker/ is added for the canonical
+# implementation module. Import "main", not "worker": the latter resolves to
+# this adapter file when this script is executed directly.
+from main import claim_job, process_job, update_job, utc_now
+
 
 _active_job_id = None
 
@@ -42,7 +46,6 @@ def _handle_shutdown(signum, _frame):
 def run_once() -> bool:
     """Claim and process at most one production. Return False when queue is empty."""
     global _active_job_id
-
     signal.signal(signal.SIGTERM, _handle_shutdown)
     signal.signal(signal.SIGINT, _handle_shutdown)
 
