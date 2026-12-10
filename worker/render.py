@@ -19,14 +19,26 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     if rain_path: duration(rain_path,"audio")
     rain_index=len(audio_paths) if rain_path else None
     video_index=len(audio_paths)+(1 if rain_path else 0)
-    fade=min(12.0,max(2.0,target/max(20,len(audio_paths)*20)))
+    fade_between=8.0
     slot=target/len(audio_paths); filters=[]; labels=[]
-    for i,_ in enumerate(audio_paths):
-        start=max(0.0,i*slot-(fade if i else 0.0))
+    for i,source_duration in enumerate(track_durations):
+        start=max(0.0,i*slot-(fade_between if i else 0.0))
         end=target if i==len(audio_paths)-1 else min(target,(i+1)*slot)
-        span=end-start; f=min(fade,span/3)
-        filters.append(f"[{i}:a]atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={f:.3f},afade=t=out:st={max(0,span-f):.3f}:d={f:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[m{i}]")
-        labels.append(f"[m{i}]")
+        span=end-start
+        loop_fade=min(fade_between,max(0.5,source_duration/5),span/4)
+        repeats=max(1,int(__import__("math").ceil((span-loop_fade)/max(0.5,source_duration-loop_fade))))
+        split_labels="".join(f"[part{i}_{n}]" for n in range(repeats))
+        filters.append(f"[{i}:a]asplit={repeats}{split_labels}")
+        for n in range(repeats):
+            filters.append(f"[part{i}_{n}]atrim=duration={source_duration:.3f},asetpts=PTS-STARTPTS[clip{i}_{n}]")
+        current=f"[clip{i}_0]"
+        for n in range(1,repeats):
+            out=f"[join{i}_{n}]"
+            filters.append(f"{current}[clip{i}_{n}]acrossfade=d={loop_fade:.3f}:c1=tri:c2=tri{out}")
+            current=out
+        fade_out=min(8.0,span/5)
+        filters.append(f"{current}atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={fade_out:.3f},afade=t=out:st={max(0,span-fade_out):.3f}:d={fade_out:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[music{i}]")
+        labels.append(f"[music{i}]")
     if rain_path:
         filters.append(f"[{rain_index}:a]atrim=duration={target:.3f},asetpts=PTS-STARTPTS,volume=0.28[rain]")
         labels.append("[rain]")
@@ -35,7 +47,7 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     graph=";".join(filters); output_path.parent.mkdir(parents=True,exist_ok=True)
     log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt"); script.write_text(graph,encoding="utf-8")
     cmd=["ffmpeg","-hide_banner","-y"]
-    for p in audio_paths: cmd += ["-stream_loop","-1","-i",str(p)]
+    for p in audio_paths: cmd += ["-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
     cmd += ["-stream_loop","-1","-i",str(background_path),"-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
