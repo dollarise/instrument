@@ -80,7 +80,7 @@ function ProductionPage({user}:{user:User}) {
      for(let index=0;index<audioFiles.length;index++) await uploadResumable('instrument-audio',audioPaths[index],audioFiles[index])
      if(rainFile&&rainPath) await uploadResumable('instrument-audio',rainPath,rainFile)
      await uploadResumable('instrument-background',videoPath,video!)
-     const {error:updateError}=await supabase.from('productions').update({audio_path:audioPaths[0],background_video_path:videoPath,status:'queued',metadata:{audio_tracks:audioPaths.map(path=>({path})),rain_path:rainPath}}).eq('id',id)
+     const {error:updateError}=await supabase.from('productions').update({audio_path:audioPaths[0],background_video_path:videoPath,status:'queued',metadata:{audio_tracks:audioPaths.map((path,index)=>({path,duration_weight:audioPaths.length===6?[5,25,30,30,25,5][index]:1})),rain_path:rainPath}}).eq('id',id)
      if(updateError)throw updateError
      setMessage('Bahan berhasil diunggah dan tersimpan. Produksi menunggu integrasi mesin render.')
      setAudioFiles([]);setRainFile(null);setVideo(null);setTitle('Produksi musik baru');await load()
