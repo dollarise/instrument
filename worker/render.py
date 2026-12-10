@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import subprocess
 from pathlib import Path
@@ -14,42 +13,25 @@ def probe(path: Path) -> dict:
 
 
 def build_video_filter(source_duration: float, target_duration: float, crossfade: float = 2.0):
-    if source_duration <= crossfade + 1:
-        raise ValueError("Video latar terlalu pendek untuk transisi crossfade.")
+    """Build a constant-size filter graph for a background input looped by FFmpeg.
 
-    if source_duration >= target_duration:
-        graph = (
-            f"[1:v]trim=duration={target_duration:.3f},setpts=PTS-STARTPTS,"
-            "fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,"
-            "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vout]"
-        )
-        return graph, "[vout]"
+    The previous implementation split the input once per loop and chained hundreds
+    of xfade filters. That graph grows with the requested output duration and can
+    overwhelm FFmpeg for short source clips. Input looping is now handled by
+    -stream_loop, so the filter graph stays small regardless of target duration.
+    """
+    if source_duration <= 0:
+        raise ValueError("Durasi video latar tidak valid.")
 
-    step = source_duration - crossfade
-    count = max(2, math.ceil((target_duration - source_duration) / step) + 1)
-    split_outputs = "".join(f"[v{i}]" for i in range(count))
-    parts = [f"[1:v]split={count}{split_outputs}"]
-
-    for i in range(count):
-        parts.append(
-            f"[v{i}]trim=duration={source_duration:.3f},setpts=PTS-STARTPTS,"
-            "fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,"
-            "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
-            f"settb=AVTB[v{i}p]"
-        )
-
-    current = "[v0p]"
-    for i in range(1, count):
-        next_label = f"[xf{i}]"
-        offset = i * step
-        parts.append(
-            f"{current}[v{i}p]xfade=transition=fade:duration={crossfade:.3f}:"
-            f"offset={offset:.3f}{next_label}"
-        )
-        current = next_label
-
-    parts.append(f"{current}trim=duration={target_duration:.3f},setpts=PTS-STARTPTS[vout]")
-    return ";".join(parts), "[vout]"
+    graph = (
+        "[1:v]fps=30,"
+        "scale=1920:1080:force_original_aspect_ratio=decrease,"
+        "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,"
+        "setsar=1,format=yuv420p,"
+        f"trim=duration={target_duration:.3f},"
+        "setpts=PTS-STARTPTS[vout]"
+    )
+    return graph, "[vout]"
 
 
 def render(audio_path: Path, background_path: Path, output_path: Path, target_hours: int, progress_callback):
@@ -69,6 +51,9 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
         raise ValueError("File latar tidak memiliki track video.")
 
     source_duration = float(video_stream.get("duration") or background_info["format"]["duration"])
+    if source_duration <= 0:
+        raise ValueError("Durasi video latar tidak valid.")
+
     graph, video_label = build_video_filter(source_duration, target_seconds)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +64,7 @@ def render(audio_path: Path, background_path: Path, output_path: Path, target_ho
     command = [
         "ffmpeg", "-hide_banner", "-y",
         "-stream_loop", "-1", "-i", str(audio_path),
-        "-i", str(background_path),
+        "-stream_loop", "-1", "-i", str(background_path),
         "-filter_complex_script", str(filter_script_path),
         "-map", video_label, "-map", "0:a:0",
         "-t", str(target_seconds),
