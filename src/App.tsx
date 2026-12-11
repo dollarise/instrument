@@ -317,6 +317,10 @@ function ReadyVideosPage() {
   const scheduledAt=hasScheduleDate?zonedInputToISO(draft.publish_date_et,draft.publish_time_et):null
   if(hasScheduleDate&&!scheduledAt){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Tanggal/jam New York tidak valid atau berada pada jam perubahan daylight saving time. Pilih waktu lain.'}));return}
   if(scheduledAt&&new Date(scheduledAt).getTime()<=Date.now()){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Jadwal tayang harus berada di masa depan menurut waktu New York.'}));return}
+  if(!scheduledAt&&draft.visibility==='public'){
+   const confirmed=window.confirm('Video ini akan langsung dipublikasikan secara PUBLIC setelah upload selesai. Pastikan judul, deskripsi, thumbnail, dan isi video sudah diperiksa. Lanjutkan publikasi sekarang?')
+   if(!confirmed)return
+  }
   if(!draft.thumbnail_path){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload thumbnail JPG/PNG terlebih dahulu agar thumbnail ikut dipasang otomatis.'}));return}
   const thumbnailExtension=draft.thumbnail_path.toLowerCase().split('.').pop()||''
   if(!['jpg','jpeg','png'].includes(thumbnailExtension)){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Ganti thumbnail menjadi JPG atau PNG agar bisa dipasang ke YouTube.'}));return}
