@@ -36,7 +36,7 @@ function App() {
   }
   if (!isSupabaseConfigured) return <SetupNotice />
   if (!user) return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Masuk ke ruang produksi</h1><p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p><form onSubmit={signIn} className="login-form"><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>{authError && <p className="error">{authError}</p>}<button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button></form><p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p></div></main>
-  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:<SectionPage name={active}/>}</div></main></div>
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:active==='Channel YouTube'?<YouTubeChannelPage user={user}/>:<SectionPage name={active}/>}</div></main></div>
 }
 
 function Dashboard({onStart}:{onStart:()=>void}) {
@@ -138,6 +138,49 @@ function ReadyVideosPage() {
  },[videos])
  return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render sebelum metadata AI dan publikasi ke YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=><article className="ready-video-card" key={v.id}>{urls[v.id]?<video controls preload="metadata" src={urls[v.id]}/>:<div className="video-loading">Mempersiapkan pratinjau…</div>}<div className="ready-video-copy"><b>{v.title}</b><span>{v.target_duration_hours} jam · {new Date(v.created_at).toLocaleString('id-ID')}</span><small>Hasil render tersimpan di Google Drive privat. Metadata AI dan upload YouTube akan diaktifkan pada tahap berikutnya.</small></div></article>)}</div>}</>
 }
+
+const YOUTUBE_OAUTH_API = 'https://youtube-oauth-production.up.railway.app'
+type YouTubeConnection = { connected:boolean; channel_id?:string; channel_title?:string; connected_at?:string; granted_scopes?:string[] }
+function YouTubeChannelPage({user}:{user:User}) {
+ const [connection,setConnection]=useState<YouTubeConnection>({connected:false})
+ const [loading,setLoading]=useState(true)
+ const [connecting,setConnecting]=useState(false)
+ const [error,setError]=useState('')
+ const [notice,setNotice]=useState('')
+ const load=useCallback(async()=>{
+  if(!supabase)return
+  setLoading(true);setError('')
+  try{
+   const {data,error:sessionError}=await supabase.auth.getSession()
+   if(sessionError||!data.session?.access_token)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/status',{headers:{Authorization:'Bearer '+data.session.access_token}})
+   const body=await response.json()
+   if(!response.ok)throw new Error(body.error||'Gagal memeriksa koneksi YouTube.')
+   setConnection(body as YouTubeConnection)
+  }catch(err){setError(err instanceof Error?err.message:'Gagal memeriksa koneksi YouTube.')}
+  finally{setLoading(false)}
+ },[])
+ useEffect(()=>{
+  void load()
+  const refresh=()=>void load()
+  window.addEventListener('focus',refresh)
+  return ()=>window.removeEventListener('focus',refresh)
+ },[load])
+ async function connect(){
+  if(!supabase)return
+  setConnecting(true);setError('');setNotice('')
+  try{
+   const {data,error:sessionError}=await supabase.auth.getSession()
+   if(sessionError||!data.session?.access_token)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/connect',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'}})
+   const body=await response.json()
+   if(!response.ok||!body.authorization_url)throw new Error(body.error||'Tidak dapat memulai koneksi Google.')
+   window.location.assign(body.authorization_url)
+  }catch(err){setError(err instanceof Error?err.message:'Gagal memulai koneksi YouTube.');setConnecting(false)}
+ }
+ return <><div className="eyebrow">YOUTUBE INTEGRATION</div><section className="section-page-title"><div><h1>Channel YouTube</h1><p className="muted">Hubungkan channel Stillora Ambient untuk persiapan publikasi langsung.</p></div><span className="page-icon"><Youtube size={24}/></span></section><section className="notice-panel"><div className="notice-icon"><Youtube size={20}/></div><div><b>{connection.connected?'Channel berhasil diverifikasi':'Channel tujuan: Stillora Ambient'}</b><p>{connection.connected?'Akun Google telah memberi izin upload dan akses baca channel.':'Channel yang akan dihubungkan adalah @StilloraAmbient-1212. Pastikan saat masuk Google Anda memilih akun yang mengelola channel ini.'}</p></div><span className="pill">{loading?'Memeriksa…':connection.connected?'Terhubung':'Belum terhubung'}</span></section>{error&&<p className="error form-feedback">{error}</p>}{notice&&<p className="success form-feedback">{notice}</p>}<div className="placeholder-panel"><div className="placeholder-symbol"><Youtube size={28}/></div>{loading?<><h2>Memeriksa status koneksi…</h2><p>Instrument Studio sedang memeriksa izin channel.</p></>:connection.connected?<><h2>{connection.channel_title||'Stillora Ambient'}</h2><p>Channel ID: {connection.channel_id}</p><p>Akun aplikasi: {user.email}</p><p>Izin Google tersimpan secara terenkripsi. Upload otomatis belum diaktifkan sampai alur upload langsung selesai diuji.</p><span className="pill">OAuth terverifikasi</span><p><a href="https://www.youtube.com/channel/UCMCGxDr4kJg-YyXhF4V5rCQ" target="_blank" rel="noreferrer">Buka channel Stillora Ambient ↗</a></p></>:<><h2>Hubungkan Stillora Ambient</h2><p>Google akan meminta persetujuan untuk mengidentifikasi channel dan mengunggah video. Password Google tidak pernah diminta oleh Instrument Studio.</p><ul><li>Channel harus cocok dengan Stillora Ambient.</li><li>Izin hanya untuk membaca identitas channel dan mengunggah video.</li><li>Token disimpan terenkripsi di server, bukan di browser atau GitHub.</li><li>Google Drive dan token lamanya tetap tidak diubah.</li></ul><button className="primary" onClick={()=>void connect()} disabled={connecting}>{connecting?'Membuka Google…':'Hubungkan dengan Google'}</button></>}</div><div className="info-note"><b>Catatan keamanan</b><p>Setelah Anda menyetujui akses Google, halaman konfirmasi akan kembali ke aplikasi. Koneksi baru dianggap aktif jika nama dan ID channel cocok dengan Stillora Ambient.</p></div></>
+}
+
 function MultiFilePicker({files,onPick}:{files:File[];onPick:(files:File[])=>void}) {
  return <label className="file-picker"><input type="file" multiple accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" onChange={e=>onPick(Array.from(e.target.files??[]).slice(0,6))}/><span className="file-picker-icon"><FileAudio/></span><b>Bagian musik (1–6 file)</b><small>Pilih beberapa file sekaligus. Urutan pilihan menjadi urutan timeline.</small>{files.length?<span className="picked-file"><CheckCircle2 size={14}/>{files.length} file dipilih · {files.map(f=>f.name).join(', ')}</span>:<span className="choose-file"><CloudUpload size={15}/> Pilih file musik</span>}</label>
 }
