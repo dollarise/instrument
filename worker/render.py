@@ -71,20 +71,28 @@ def make_seamless_audio(source_path, destination_path, source_duration):
             raise RuntimeError(f"Gagal membuat loop musik {source_path.name}: {log_file.read()[-3000:]}")
     return destination_path
 
-def render(audio_paths, background_path, output_path, target_hours, progress_callback, track_weights=None, target_duration_seconds=None):
+def render(audio_paths, background_path, output_path, target_hours, progress_callback, track_weights=None, target_duration_seconds=None, background_type="video"):
     target=int(target_duration_seconds) if target_duration_seconds is not None else int(target_hours)*3600
     if target < 60 or target > 6 * 3600:
         raise ValueError("Durasi render harus antara 1 menit dan 6 jam.")
     if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
     track_durations=[duration(p,"audio") for p in audio_paths]
-    bg_duration=duration(background_path,"video")
+    if background_type == "image":
+        image_info=probe(background_path)
+        if not any(s.get("codec_type") == "video" for s in image_info.get("streams", [])):
+            raise ValueError("File gambar latar tidak valid.")
+        bg_duration=float(target)
+    elif background_type == "video":
+        bg_duration=duration(background_path,"video")
+    else:
+        raise ValueError("Jenis latar tidak dikenal.")
     looped_audio = [
         make_seamless_audio(p, output_path.with_name(f"music-loop-{i:02d}.m4a"), track_durations[i])
         for i, p in enumerate(audio_paths)
     ]
-    seamless_background=make_seamless_background(
+    seamless_background=(make_seamless_background(
         background_path, output_path.with_name("background-seamless.mp4"), bg_duration
-    )
+    ) if background_type == "video" else background_path)
     video_index=len(audio_paths)
     fade_between=8.0
     weights=track_weights or [1.0]*len(audio_paths)
@@ -115,7 +123,11 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt"); script.write_text(graph,encoding="utf-8")
     cmd=["ffmpeg","-hide_banner","-y"]
     for p in looped_audio: cmd += ["-stream_loop","-1","-i",str(p)]
-    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-filter_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","ultrafast"),"-tune","zerolatency","-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","1","-x264-params","rc-lookahead=0:sync-lookahead=0:bframes=0:ref=1:scenecut=0",str(output_path)]
+    if background_type == "image":
+        cmd += ["-loop","1","-framerate","30","-i",str(seamless_background)]
+    else:
+        cmd += ["-stream_loop","-1","-i",str(seamless_background)]
+    cmd += ["-filter_complex_script",str(script),"-filter_complex_threads","1","-filter_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","ultrafast"),"-tune","zerolatency","-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","1","-x264-params","rc-lookahead=0:sync-lookahead=0:bframes=0:ref=1:scenecut=0",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
