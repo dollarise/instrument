@@ -238,8 +238,7 @@ def process_job(job):
         track_weights = [1.0]
     if not track_paths:
         raise ValueError("Minimal satu file bagian musik harus tersedia.")
-    rain_source = metadata.get("rain_path") if isinstance(metadata, dict) else None
-    for source_path in track_paths + ([rain_source] if rain_source else []) + [job["background_video_path"]]:
+    for source_path in track_paths + [job["background_video_path"]]:
         if not isinstance(source_path, str) or not source_path.startswith(f"{user_id}/"):
             raise ValueError("Path sumber tidak sesuai dengan pemilik produksi.")
 
@@ -272,7 +271,7 @@ def process_job(job):
 
             set_progress("preparing", 0, "Menyiapkan bahan produksi di server.")
             audio_paths = []
-            source_total = len(track_paths) + (1 if rain_source else 0) + 1
+            source_total = len(track_paths) + 1
             source_done = 0
 
             for index, source_path in enumerate(track_paths):
@@ -286,15 +285,6 @@ def process_job(job):
                 set_progress("downloading", 1 + int(source_done / source_total * 9), f"Bagian musik {index + 1} dari {len(track_paths)} selesai diunduh.")
                 print(f"Music source {index + 1}/{len(track_paths)} downloaded", flush=True)
                 audio_paths.append(local_audio)
-
-            rain_audio = None
-            if rain_source:
-                rain_audio = temp_dir / "rain-atmosphere"
-                set_progress("downloading", 1 + int(source_done / source_total * 9), "Mengunduh lapisan suara hujan.")
-                download_source("instrument-audio", rain_source, rain_audio)
-                check_shutdown()
-                source_done += 1
-                set_progress("downloading", 1 + int(source_done / source_total * 9), "Lapisan suara hujan selesai diunduh.")
 
             background = temp_dir / "source-background"
             output = temp_dir / "final.mp4"
@@ -313,7 +303,7 @@ def process_job(job):
 
             print("Starting FFmpeg render", flush=True)
             duration, audio_duration, background_duration = render(
-                audio_paths, background, output, hours, progress, rain_path=rain_audio,
+                audio_paths, background, output, hours, progress,
                 track_weights=track_weights,
                 target_duration_seconds=(test_duration_minutes * 60) if test_duration_minutes else None,
             )
