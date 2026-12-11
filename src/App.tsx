@@ -36,7 +36,7 @@ function App() {
   }
   if (!isSupabaseConfigured) return <SetupNotice />
   if (!user) return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Masuk ke ruang produksi</h1><p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p><form onSubmit={signIn} className="login-form"><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>{authError && <p className="error">{authError}</p>}<button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button></form><p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p></div></main>
-  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:active==='Channel YouTube'?<YouTubeChannelPage user={user}/>:<SectionPage name={active}/>}</div></main></div>
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:active==='Channel YouTube'?<YouTubeChannelPage user={user}/>:active==='Arsip'?<ArchivePage user={user}/>:<SectionPage name={active}/>}</div></main></div>
 }
 
 function Dashboard({onStart}:{onStart:()=>void}) {
@@ -141,7 +141,7 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   category:'Music',
   language:'English',
   audience:'not_made_for_kids',
-  visibility:'private',
+  visibility:'public',
   publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
@@ -156,6 +156,7 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
   ...base,
   ...saved,
   thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility),
   tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
  }
 }
@@ -459,6 +460,37 @@ function FilePicker({icon,title,hint,file,accept,onPick}:{icon:React.ReactNode;t
  return <label className="file-picker"><input type="file" accept={accept} onChange={e=>onPick(e.target.files?.[0]??null)}/><span className="file-picker-icon">{icon}</span><b>{title}</b><small>{hint}</small>{file?<span className="picked-file"><CheckCircle2 size={14}/>{file.name} · {formatBytes(file.size)}</span>:<span className="choose-file"><CloudUpload size={15}/> Pilih file</span>}</label>
 }
 function formatBytes(n:number){if(n<1024*1024)return (n/1024).toFixed(0)+' KB';return (n/1024/1024/1024>=1?(n/1024/1024/1024).toFixed(2)+' GB':(n/1024/1024).toFixed(1)+' MB')}
+
+type YouTubeArchive = { id:string; production_id:string|null; youtube_video_id:string; youtube_url:string; title:string; description:string; tags:string[]; uploaded_at:string; created_at:string }
+function ArchivePage({user}:{user:User}) {
+ const [items,setItems]=useState<YouTubeArchive[]>([])
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const [search,setSearch]=useState('')
+ const [refreshing,setRefreshing]=useState(false)
+ const load=useCallback(async()=>{
+  if(!supabase)return
+  setLoading(true);setError('')
+  const {data,error}=await supabase.from('youtube_archives').select('id,production_id,youtube_video_id,youtube_url,title,description,tags,uploaded_at,created_at').eq('user_id',user.id).order('uploaded_at',{ascending:false})
+  if(error)setError('Gagal memuat arsip: '+error.message)
+  else setItems((data??[]) as YouTubeArchive[])
+  setLoading(false);setRefreshing(false)
+ },[user.id])
+ useEffect(()=>{void load()},[load])
+ const filtered=items.filter(item=>(item.title+' '+item.youtube_video_id+' '+item.tags.join(' ')).toLowerCase().includes(search.toLowerCase()))
+ const date=(value:string)=>new Date(value).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})
+ return <><div className="eyebrow">YOUTUBE LIBRARY</div><section className="section-page-title"><div><h1>Arsip</h1><p className="muted">Riwayat publikasi YouTube yang tersimpan permanen di Supabase.</p></div><span className="page-icon"><Archive size={24}/></span></section>
+ <section className="production-list">
+  <div className="list-heading"><div><h2>Video terarsip</h2><p className="muted">{items.length} video tersimpan · Arsip tidak menyimpan file MP4.</p></div><button className="icon-button refresh" title="Muat ulang arsip" disabled={refreshing} onClick={()=>{setRefreshing(true);void load()}}><RefreshCw size={17}/></button></div>
+  <input aria-label="Cari arsip" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari judul, ID video, atau tag…" style={{width:'100%',boxSizing:'border-box',padding:'12px 14px',marginBottom:16,border:'1px solid var(--border, #d9dce3)',borderRadius:10,background:'var(--surface, white)',color:'inherit',font:'inherit'}}/>
+  {error&&<p className="error">{error}</p>}
+  {loading?<p className="muted">Memuat arsip…</p>:filtered.length===0?<div className="empty-state"><Archive size={26}/><b>{items.length===0?'Belum ada video dalam arsip':'Tidak ada hasil pencarian'}</b><span>{items.length===0?'Video akan otomatis masuk ke sini setelah upload YouTube berhasil dan penyimpanan arsip selesai.':'Coba kata kunci lain.'}</span></div>:<div className="production-table">{filtered.map(item=><article key={item.id} className="production-row" style={{alignItems:'flex-start',gap:16,flexWrap:'wrap'}}>
+   <div className="row-file" style={{flex:'1 1 280px',alignItems:'flex-start'}}><div className="row-file-icon"><Youtube size={18}/></div><div style={{minWidth:0}}><b>{item.title}</b><span>Diunggah {date(item.uploaded_at)}</span><span>ID: {item.youtube_video_id}</span><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><a href={item.youtube_url} target="_blank" rel="noreferrer" className="primary" style={{display:'inline-flex',alignItems:'center',gap:6,textDecoration:'none'}}>Buka YouTube ↗</a></div></div></div>
+   <div style={{flex:'1 1 260px',minWidth:0}}><b style={{display:'block',marginBottom:6}}>Deskripsi</b><p className="muted" style={{whiteSpace:'pre-wrap',margin:'0 0 10px',maxHeight:110,overflow:'auto'}}>{item.description||'Tidak ada deskripsi tersimpan.'}</p><b style={{display:'block',marginBottom:6}}>Tag</b><p className="muted" style={{margin:0,overflowWrap:'anywhere'}}>{item.tags?.length?item.tags.join(' · '):'Tidak ada tag tersimpan.'}</p></div>
+  </article>)}</div>}
+ </section></>
+}
+
 function SectionPage({name}:{name:Menu}) {
  const copy:Record<Menu,{icon:typeof FolderOpen;title:string;desc:string;items:string[]}>={
  Dashboard:{icon:LayoutDashboard,title:'Dashboard',desc:'Ringkasan aktivitas workspace.',items:[]},
