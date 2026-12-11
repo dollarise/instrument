@@ -58,14 +58,16 @@ function ProductionPage({user}:{user:User}) {
  const load=useCallback(async(showLoading=true)=>{if(!supabase)return;if(showLoading)setLoading(true);const {data,error}=await supabase.from('productions').select('id,title,status,target_duration_hours,audio_path,background_video_path,created_at,error_message,render_progress,metadata').order('created_at',{ascending:false});if(error)setError(error.message);else setItems((data??[]) as Production[]);setLoading(false)},[])
  useEffect(()=>{void load()},[load])
  useEffect(()=>{const timer=window.setInterval(()=>{if(items.some(item=>item.status==='queued'||item.status==='processing'))void load(false)},4000);return()=>window.clearInterval(timer)},[items,load])
- function validate() {
-   if(!audioFile||!backgroundFile){setError('Pilih satu file musik instrumental dan satu latar.');return false}
-   const validAudio=(file:File)=>audioTypes.includes(file.type)||/\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(file.name)
-   if(!validAudio(audioFile)){setError('Format audio harus MP3, WAV, M4A, AAC, FLAC, atau OGG.');return false}
-   const videoOk=videoTypes.includes(video.type)||/\.(mp4|mov|mkv|webm)$/i.test(video.name)
-   if(!videoOk){setError('Format video harus MP4, MOV, MKV, atau WEBM.');return false}
-   return true
- }
+  function validate() {
+    if(!audioFile||!backgroundFile){setError('Pilih satu file musik instrumental dan satu latar.');return false}
+    const validAudio=(file:File)=>audioTypes.includes(file.type)||/\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(file.name)
+    if(!validAudio(audioFile)){setError('Format audio harus MP3, WAV, M4A, AAC, FLAC, atau OGG.');return false}
+    const validBackground=backgroundType==='video'
+      ? videoTypes.includes(backgroundFile.type)||/\.(mp4|mov|mkv|webm)$/i.test(backgroundFile.name)
+      : ['image/jpeg','image/png','image/webp'].includes(backgroundFile.type)||/\.(jpg|jpeg|png|webp)$/i.test(backgroundFile.name)
+    if(!validBackground){setError(backgroundType==='video'?'Format video harus MP4, MOV, MKV, atau WEBM.':'Format gambar harus JPG, PNG, atau WEBP.');return false}
+    return true
+  }
  async function createProduction(e:React.FormEvent) {
    e.preventDefault();if(!supabase||!validate())return
    setBusy(true);setError('');setMessage('')
