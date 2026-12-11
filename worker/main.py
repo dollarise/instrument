@@ -236,10 +236,17 @@ def process_job(job):
     if not track_paths and job.get("audio_path"):
         track_paths = [job["audio_path"]]
         track_weights = [1.0]
-    if not track_paths:
-        raise ValueError("Minimal satu file bagian musik harus tersedia.")
+    if len(track_paths) != 1:
+        raise ValueError(
+            f"Produksi Stillora Ambient harus memakai tepat satu file musik Suno; "
+            f"terdeteksi {len(track_paths)} trek."
+        )
     rain_source = metadata.get("rain_path") if isinstance(metadata, dict) else None
-    for source_path in track_paths + ([rain_source] if rain_source else []) + [job["background_video_path"]]:
+    if rain_source:
+        raise ValueError(
+            "Audio hujan terpisah tidak diizinkan. Suara hujan harus sudah menyatu di dalam satu file musik Suno."
+        )
+    for source_path in track_paths + [job["background_video_path"]]:
         if not isinstance(source_path, str) or not source_path.startswith(f"{user_id}/"):
             raise ValueError("Path sumber tidak sesuai dengan pemilik produksi.")
 
