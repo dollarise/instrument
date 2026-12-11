@@ -125,8 +125,8 @@ function isoToZonedInputs(value:string|null|undefined,timeZone='America/New_York
 }
 function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New_York'){
  if(!dateValue||!timeValue)return null
- const match=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateValue)
- const clock=/^(\\d{2}):(\\d{2})$/.exec(timeValue)
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue)
+ const clock=/^(\d{2}):(\d{2})$/.exec(timeValue)
  if(!match||!clock)return null
  const wanted={year:Number(match[1]),month:Number(match[2]),day:Number(match[3]),hour:Number(clock[1]),minute:Number(clock[2]),second:0}
  if(wanted.month<1||wanted.month>12||wanted.day<1||wanted.day>31||wanted.hour>23||wanted.minute>59)return null
