@@ -1,4 +1,5 @@
 import os
+import signal
 import socket
 import tempfile
 import threading
@@ -24,6 +25,23 @@ POLL_SECONDS = int(os.getenv("POLL_SECONDS", "15"))
 OUTPUT_DIR = Path(os.getenv("WORKER_TMP_DIR", "/tmp/instrument-worker"))
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
 _SESSION_LOCAL = threading.local()
+_SHUTDOWN_REQUESTED = False
+
+
+class WorkerShutdown(Exception):
+    pass
+
+
+def handle_shutdown(signum, frame):
+    global _SHUTDOWN_REQUESTED
+    _SHUTDOWN_REQUESTED = True
+    print(f"Received shutdown signal {signum}; stopping active work safely", flush=True)
+    raise WorkerShutdown(f"Worker shutdown requested by signal {signum}")
+
+
+def check_shutdown():
+    if _SHUTDOWN_REQUESTED:
+        raise WorkerShutdown("Worker shutdown requested; stopping current production")
 
 
 def get_session():
@@ -76,10 +94,12 @@ def update_job(job_id, payload):
     response = get_session().patch(
         rest(f"productions?id=eq.{job_id}&worker_id=eq.{quote(WORKER_ID)}&status=eq.processing"),
         json=payload,
-        headers={"Prefer": "return=minimal"},
+        headers={"Prefer": "return=representation"},
         timeout=30,
     )
     response.raise_for_status()
+    if not response.json():
+        raise RuntimeError(f"Production {job_id} update matched no active row for worker {WORKER_ID}.")
 
 
 def heartbeat_loop(job_id, stop_event):
@@ -187,6 +207,7 @@ def upload_result_to_drive(local_file, production_title, production_id):
 
 
 def process_job(job):
+    check_shutdown()
     job_id = job["id"]
     user_id = job["user_id"]
     hours = int(job["target_duration_hours"])
@@ -223,8 +244,12 @@ def process_job(job):
             temp_dir = Path(temp)
             audio_paths = []
             for index, source_path in enumerate(track_paths):
+                check_shutdown()
                 local_audio = temp_dir / f"music-{index:02d}"
+                print(f"Downloading music source {index + 1}/{len(track_paths)}", flush=True)
                 download_source("instrument-audio", source_path, local_audio)
+                check_shutdown()
+                print(f"Music source {index + 1}/{len(track_paths)} downloaded", flush=True)
                 audio_paths.append(local_audio)
             rain_audio = None
             if rain_source:
@@ -232,23 +257,36 @@ def process_job(job):
                 download_source("instrument-audio", rain_source, rain_audio)
             background = temp_dir / "source-background"
             output = temp_dir / "final.mp4"
+            check_shutdown()
+            print("Downloading background video source", flush=True)
             download_source("instrument-background", job["background_video_path"], background)
+            check_shutdown()
+            print("Background video source downloaded", flush=True)
 
             def progress(percent):
+                check_shutdown()
                 try:
                     update_job(job_id, {
                         "render_progress": percent,
                         "updated_at": utc_now().isoformat(),
                     })
+                except WorkerShutdown:
+                    raise
                 except Exception as exc:
                     print(f"Progress update warning for {job_id} at {percent}%: {exc}", flush=True)
 
+            print("Starting FFmpeg render", flush=True)
             duration, audio_duration, background_duration = render(
                 audio_paths, background, output, hours, progress, rain_path=rain_audio,
                 track_weights=track_weights,
                 target_duration_seconds=(test_duration_minutes * 60) if test_duration_minutes else None,
             )
+            check_shutdown()
+            print(f"FFmpeg render completed: {duration:.2f} seconds", flush=True)
+            print("Starting Google Drive upload", flush=True)
             drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
+            check_shutdown()
+            print(f"Google Drive upload completed: {drive_file['id']}", flush=True)
             update_job(job_id, {
                 "status": "rendered",
                 "rendered_video_path": None,
@@ -270,8 +308,10 @@ def process_job(job):
 
 
 def main():
+    signal.signal(signal.SIGTERM, handle_shutdown)
+    signal.signal(signal.SIGINT, handle_shutdown)
     print(f"Instrument render worker online: {WORKER_ID}", flush=True)
-    while True:
+    while not _SHUTDOWN_REQUESTED:
         try:
             job = claim_job()
             if not job:
@@ -296,9 +336,16 @@ def main():
                     })
                 except Exception as update_exc:
                     print("Could not persist failure state: " + str(update_exc), flush=True)
+                if _SHUTDOWN_REQUESTED:
+                    print("Worker shutdown completed after marking active production failed", flush=True)
+                    break
         except Exception as exc:
+            if _SHUTDOWN_REQUESTED:
+                print(f"Worker stopping: {exc}", flush=True)
+                break
             print(f"Worker loop error: {exc}", flush=True)
             time.sleep(POLL_SECONDS)
+    print("Instrument render worker stopped", flush=True)
 
 
 if __name__ == "__main__":
