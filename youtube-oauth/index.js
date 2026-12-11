@@ -334,6 +334,22 @@ async function uploadDriveVideoToYoutube(c, production, accessToken) {
     fileSize: size
   };
 }
+async function saveYoutubeArchive(c, row) {
+  const query = new URLSearchParams({ on_conflict: "user_id,youtube_video_id" });
+  const response = await fetch(c.url + "/rest/v1/youtube_archives?" + query, {
+    method: "POST",
+    headers: {
+      apikey: c.serviceKey,
+      authorization: "Bearer " + c.serviceKey,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=minimal"
+    },
+    body: JSON.stringify(row)
+  });
+  if (!response.ok) {
+    throw new Error("Gagal menyimpan arsip YouTube (HTTP " + response.status + "): " + (await response.text()).slice(0, 800));
+  }
+}
 async function runYoutubeUpload(c, uid, productionId, production) {
   const metadata = { ...(production.metadata || {}) };
   try {
@@ -359,7 +375,35 @@ async function runYoutubeUpload(c, uid, productionId, production) {
       thumbnail_status: thumbnailStatus.status,
       thumbnail_error: thumbnailStatus.error || null
     };
+    metadata.youtube_upload.archive_status = "pending";
     await saveProductionMetadata(c, uid, productionId, metadata);
+    const draft = metadata.youtube_draft || {};
+    const archiveDescription = String(draft.description || "").trim();
+    const archiveTags = Array.isArray(draft.tags)
+      ? draft.tags.filter((tag) => typeof tag === "string")
+      : String(draft.tags || "").split(",").map((tag) => tag.trim()).filter(Boolean);
+    try {
+      await saveYoutubeArchive(c, {
+        user_id: uid,
+        production_id: productionId,
+        youtube_video_id: uploaded.videoId,
+        youtube_url: "https://www.youtube.com/watch?v=" + uploaded.videoId,
+        title: uploaded.title,
+        description: archiveDescription,
+        tags: archiveTags,
+        uploaded_at: metadata.youtube_upload.uploaded_at
+      });
+      metadata.youtube_upload.archive_status = "saved";
+      metadata.youtube_upload.archive_saved_at = new Date().toISOString();
+      await saveProductionMetadata(c, uid, productionId, metadata);
+      console.log("YouTube archive saved", productionId, uploaded.videoId);
+    } catch (archiveError) {
+      metadata.youtube_upload.archive_status = "failed";
+      metadata.youtube_upload.archive_error = archiveError instanceof Error ? archiveError.message : String(archiveError);
+      try { await saveProductionMetadata(c, uid, productionId, metadata); }
+      catch (saveError) { console.error("Could not save archive failure status", saveError instanceof Error ? saveError.message : "unknown"); }
+      console.error("YouTube archive save failed", productionId, archiveError instanceof Error ? archiveError.message : "unknown error");
+    }
     console.log("YouTube upload completed", productionId, uploaded.videoId, "thumbnail", thumbnailStatus.status);
   } catch (error) {
     metadata.youtube_upload = {
