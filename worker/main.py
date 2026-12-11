@@ -8,6 +8,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from render import render
 
@@ -21,8 +23,26 @@ DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "15"))
 OUTPUT_DIR = Path(os.getenv("WORKER_TMP_DIR", "/tmp/instrument-worker"))
 HEADERS = {"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"}
-SESSION = requests.Session()
-SESSION.headers.update(HEADERS)
+_SESSION_LOCAL = threading.local()
+
+
+def get_session():
+    session = getattr(_SESSION_LOCAL, "session", None)
+    if session is None:
+        retry = Retry(
+            total=8, connect=8, read=5, status=5,
+            backoff_factor=1.0,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(("GET", "PATCH", "PUT")),
+            respect_retry_after_header=True,
+        )
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=4, pool_maxsize=4)
+        session = requests.Session()
+        session.headers.update(HEADERS)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        _SESSION_LOCAL.session = session
+    return session
 
 
 def utc_now():
@@ -42,7 +62,7 @@ def storage_url(bucket, path):
 
 
 def claim_job():
-    response = SESSION.post(
+    response = get_session().post(
         rest("rpc/claim_next_instrument_production"),
         json={"p_worker_id": WORKER_ID},
         timeout=30,
@@ -53,7 +73,7 @@ def claim_job():
 
 
 def update_job(job_id, payload):
-    response = SESSION.patch(
+    response = get_session().patch(
         rest(f"productions?id=eq.{job_id}&worker_id=eq.{quote(WORKER_ID)}&status=eq.processing"),
         json=payload,
         headers={"Prefer": "return=minimal"},
@@ -63,10 +83,10 @@ def update_job(job_id, payload):
 
 
 def heartbeat_loop(job_id, stop_event):
-    while not stop_event.wait(60):
+    while not stop_event.wait(30):
         try:
             update_job(job_id, {
-                "lease_expires_at": iso_after(600),
+                "lease_expires_at": iso_after(1800),
                 "updated_at": utc_now().isoformat(),
             })
         except Exception as exc:
@@ -74,7 +94,7 @@ def heartbeat_loop(job_id, stop_event):
 
 
 def download_source(bucket, path, destination):
-    response = SESSION.get(storage_url(bucket, path), stream=True, timeout=(30, 300))
+    response = get_session().get(storage_url(bucket, path), stream=True, timeout=(30, 300))
     response.raise_for_status()
     with destination.open("wb") as target:
         for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
@@ -85,7 +105,7 @@ def download_source(bucket, path, destination):
 def google_access_token():
     if not all((GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN)):
         raise RuntimeError("Google Drive belum dikonfigurasi: periksa tiga secret OAuth di GitHub.")
-    response = requests.post(
+    response = get_session().post(
         "https://oauth2.googleapis.com/token",
         data={
             "client_id": GOOGLE_CLIENT_ID,
@@ -131,7 +151,7 @@ def upload_result_to_drive(local_file, production_title, production_id):
             if not chunk:
                 break
             end = uploaded + len(chunk) - 1
-            part = requests.put(
+            part = get_session().put(
                 upload_url,
                 data=chunk,
                 headers={
@@ -204,10 +224,13 @@ def process_job(job):
             download_source("instrument-background", job["background_video_path"], background)
 
             def progress(percent):
-                update_job(job_id, {
-                    "render_progress": percent,
-                    "updated_at": utc_now().isoformat(),
-                })
+                try:
+                    update_job(job_id, {
+                        "render_progress": percent,
+                        "updated_at": utc_now().isoformat(),
+                    })
+                except Exception as exc:
+                    print(f"Progress update warning for {job_id} at {percent}%: {exc}", flush=True)
 
             duration, audio_duration, background_duration = render(
                 audio_paths, background, output, hours, progress, rain_path=rain_audio, track_weights=track_weights
@@ -248,14 +271,17 @@ def main():
             except Exception as exc:
                 print(f"Production {job['id']} failed: {exc}", flush=True)
                 attempts = int(job.get("attempt_count") or 1)
-                status = "failed" if attempts >= 3 else "queued"
-                update_job(job["id"], {
+                status = "failed" if attempts >= 12 else "queued"
+                try:
+                    update_job(job["id"], {
                     "status": status,
                     "error_message": str(exc)[:2000],
                     "lease_expires_at": None,
                     "worker_id": None,
                     "updated_at": utc_now().isoformat(),
-                })
+                    })
+                except Exception as update_exc:
+                    print("Could not persist failure state: " + str(update_exc), flush=True)
         except Exception as exc:
             print(f"Worker loop error: {exc}", flush=True)
             time.sleep(POLL_SECONDS)
