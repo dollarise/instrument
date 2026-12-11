@@ -180,32 +180,32 @@ async function readProductionForDeletion(c, uid, productionId) {
 }
 async function removeStorageProductionPrefix(c, bucket, prefix) {
   const paths = [];
-  let offset = 0;
-  while (true) {
-    const response = await fetch(c.url + "/storage/v1/object/list/" + encodeURIComponent(bucket), {
-      method: "POST",
-      headers: {
-        apikey: c.serviceKey,
-        authorization: "Bearer " + c.serviceKey,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } })
-    });
-    if (!response.ok) throw new Error("Gagal membaca daftar file Storage " + bucket + " (HTTP " + response.status + ").");
-    const items = await response.json();
-    if (!Array.isArray(items)) throw new Error("Respons daftar file Storage " + bucket + " tidak valid.");
-    for (const item of items) {
-      if (!item || typeof item.name !== "string" || !item.name) continue;
-      if (!item.id) {
-        const nested = await removeStorageProductionPrefix(c, bucket, prefix + "/" + item.name);
-        paths.push(...nested.paths);
-      } else {
-        paths.push(prefix + "/" + item.name);
+  async function collect(currentPrefix, depth) {
+    if (depth > 8) throw new Error("Struktur folder Storage terlalu dalam untuk dibersihkan dengan aman.");
+    let offset = 0;
+    while (true) {
+      const response = await fetch(c.url + "/storage/v1/object/list/" + encodeURIComponent(bucket), {
+        method: "POST",
+        headers: {
+          apikey: c.serviceKey,
+          authorization: "Bearer " + c.serviceKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ prefix: currentPrefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } })
+      });
+      if (!response.ok) throw new Error("Gagal membaca daftar file Storage " + bucket + " (HTTP " + response.status + ").");
+      const items = await response.json();
+      if (!Array.isArray(items)) throw new Error("Respons daftar file Storage " + bucket + " tidak valid.");
+      for (const item of items) {
+        if (!item || typeof item.name !== "string" || !item.name) continue;
+        if (!item.id) await collect(currentPrefix + "/" + item.name, depth + 1);
+        else paths.push(currentPrefix + "/" + item.name);
       }
+      if (items.length < 1000) break;
+      offset += items.length;
     }
-    if (items.length < 1000) break;
-    offset += items.length;
   }
+  await collect(prefix, 0);
   for (let index = 0; index < paths.length; index += 100) {
     const response = await fetch(c.url + "/storage/v1/object/" + encodeURIComponent(bucket), {
       method: "DELETE",
@@ -218,7 +218,7 @@ async function removeStorageProductionPrefix(c, bucket, prefix) {
     });
     if (!response.ok) throw new Error("Gagal menghapus aset Storage " + bucket + " (HTTP " + response.status + ").");
   }
-  return { paths, count: paths.length };
+  return { count: paths.length };
 }
 async function deleteProductionArchiveRows(c, uid, productionId, videoId) {
   const query = new URLSearchParams({
