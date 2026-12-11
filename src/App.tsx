@@ -215,6 +215,8 @@ function ReadyVideosPage() {
  const [youtubeUploadBusy,setYoutubeUploadBusy]=useState<Record<string,boolean>>({})
  const [youtubeUploadFeedback,setYoutubeUploadFeedback]=useState<Record<string,string>>({})
  const [thumbnailApplyBusy,setThumbnailApplyBusy]=useState<Record<string,boolean>>({})
+ const [deleteBusy,setDeleteBusy]=useState<Record<string,boolean>>({})
+ const [deleteNotice,setDeleteNotice]=useState('')
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
@@ -377,6 +379,34 @@ function ReadyVideosPage() {
    setYoutubeUploadBusy(prev=>({...prev,[video.id]:false}))
   }
  }
+
+ async function deleteUploadedProduction(video:ReadyVideo){
+  if(!supabase)return
+  const upload=video.metadata?.youtube_upload
+  if(upload?.status!=='uploaded'||typeof upload.video_id!=='string'||!upload.video_id){
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Penghapusan ditolak: status upload YouTube belum terkonfirmasi.'}))
+   return
+  }
+  const confirmed=window.confirm('HAPUS SEMUA DATA PRODUKSI INI?\\n\\nFile MP4 Google Drive, audio, video latar, thumbnail, metadata produksi, arsip, dan catatan jadwal akan dihapus permanen.\\n\\nVideo YouTube '+upload.video_id+' TIDAK akan dihapus dan tetap ada di channel.\\n\\nLanjutkan?')
+  if(!confirmed)return
+  setDeleteBusy(prev=>({...prev,[video.id]:true}))
+  setDeleteNotice('')
+  setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Menghapus file Google Drive dan seluruh data produksi…'}))
+  try{
+   const {data:sessionData,error:sessionError}=await supabase.auth.getSession()
+   const token=sessionData.session?.access_token
+   if(sessionError||!token)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/production/delete',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({production_id:video.id})})
+   const body=await response.json().catch(()=>({}))
+   if(!response.ok)throw new Error(body.error||'Server gagal menghapus data produksi.')
+   setDeleteNotice('Data produksi “'+video.title+'” berhasil dihapus. File Google Drive dan aset produksi sudah dibersihkan; video YouTube '+upload.video_id+' tetap aman.')
+   await load()
+  }catch(error){
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Penghapusan belum tuntas: '+(error instanceof Error?error.message:String(error))+'. Periksa lalu coba lagi.'}))
+  }finally{
+   setDeleteBusy(prev=>({...prev,[video.id]:false}))
+  }
+ }
  async function reapplyYoutubeThumbnail(video:ReadyVideo){
   if(!supabase)return
   setThumbnailApplyBusy(prev=>({...prev,[video.id]:true}))
@@ -438,7 +468,7 @@ function ReadyVideosPage() {
  }
  const inputStyle:React.CSSProperties={width:'100%',border:'1px solid #303b55',borderRadius:8,background:'#0b1221',color:'#edf1fb',padding:11,font:'inherit',fontSize:12,outline:'none'}
  const textareaStyle:React.CSSProperties={...inputStyle,minHeight:105,resize:'vertical',lineHeight:1.6}
- return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render dan lengkapi paket metadata sebelum publikasi YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=>{
+ return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render dan lengkapi paket metadata sebelum publikasi YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{deleteNotice&&<p className="success form-feedback"><CheckCircle2 size={16}/>{deleteNotice}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=>{
   const d=drafts[v.id]??defaultYouTubeDraft()
   const isTest=Boolean(v.metadata?.test_duration_minutes)
   const thumbnailExtension=d.thumbnail_path.toLowerCase().split('.').pop()||''
@@ -476,7 +506,7 @@ function ReadyVideosPage() {
     <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
     <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Thumbnail akan dipasang otomatis setelah YouTube memberi ID video.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
     {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
-    {v.metadata?.youtube_upload?.status==='uploaded'?<div className="youtube-upload-panel"><p className="success">Video sudah diunggah ke YouTube.</p><a href={v.metadata.youtube_upload.video_url||('https://www.youtube.com/watch?v='+v.metadata.youtube_upload.video_id)} target="_blank" rel="noreferrer">Buka video YouTube ↗</a><button className="primary" disabled={Boolean(thumbnailApplyBusy[v.id])} onClick={()=>void reapplyYoutubeThumbnail(v)}>{thumbnailApplyBusy[v.id]?'Memasang thumbnail…':v.metadata.youtube_upload.thumbnail_status==='applied'?'Perbarui thumbnail di YouTube':'Pasang thumbnail di YouTube'}</button></div>:v.metadata?.youtube_upload?.status==='uploading'?<div className="youtube-upload-panel"><span className="pill">Upload sedang berjalan</span><p>Jangan klik upload lagi. Status akan tersimpan di server.</p></div>:v.metadata?.youtube_upload?.status==='failed'?<div className="youtube-upload-panel"><p className="error">Upload sebelumnya gagal. Sesuai aturan, jangan ulangi sebelum penyebabnya diperiksa.</p></div>:<div className="youtube-upload-panel"><button className="primary" disabled={Boolean(youtubeUploadBusy[v.id])||isTest||!d.thumbnail_path||!thumbnailCompatible} onClick={()=>void uploadToYouTube(v)}>{youtubeUploadBusy[v.id]?'Memproses upload…':'Upload video + thumbnail ke YouTube'}</button>{isTest&&<small>Video uji tidak dapat diunggah ke channel.</small>}{!d.thumbnail_path&&<small>Upload thumbnail JPG/PNG terlebih dahulu.</small>}{d.thumbnail_path&&!thumbnailCompatible&&<small>Ganti thumbnail WEBP menjadi JPG/PNG.</small>}</div>}
+    {v.metadata?.youtube_upload?.status==='uploaded'?<div className="youtube-upload-panel"><p className="success">Video sudah diunggah ke YouTube.</p><a href={v.metadata.youtube_upload.video_url||('https://www.youtube.com/watch?v='+v.metadata.youtube_upload.video_id)} target="_blank" rel="noreferrer">Buka video YouTube ↗</a><button className="primary" disabled={Boolean(thumbnailApplyBusy[v.id])} onClick={()=>void reapplyYoutubeThumbnail(v)}>{thumbnailApplyBusy[v.id]?'Memasang thumbnail…':v.metadata.youtube_upload.thumbnail_status==='applied'?'Perbarui thumbnail di YouTube':'Pasang thumbnail di YouTube'}</button><button type="button" className="danger-button" disabled={Boolean(deleteBusy[v.id])} onClick={()=>void deleteUploadedProduction(v)}>{deleteBusy[v.id]?'Menghapus semua data…':'Hapus semua data produksi'}</button><small>File Google Drive dan aset produksi akan dihapus. Video di YouTube tetap aman.</small></div>:v.metadata?.youtube_upload?.status==='uploading'?<div className="youtube-upload-panel"><span className="pill">Upload sedang berjalan</span><p>Jangan klik upload lagi. Status akan tersimpan di server.</p></div>:v.metadata?.youtube_upload?.status==='failed'?<div className="youtube-upload-panel"><p className="error">Upload sebelumnya gagal. Sesuai aturan, jangan ulangi sebelum penyebabnya diperiksa.</p></div>:<div className="youtube-upload-panel"><button className="primary" disabled={Boolean(youtubeUploadBusy[v.id])||isTest||!d.thumbnail_path||!thumbnailCompatible} onClick={()=>void uploadToYouTube(v)}>{youtubeUploadBusy[v.id]?'Memproses upload…':'Upload video + thumbnail ke YouTube'}</button>{isTest&&<small>Video uji tidak dapat diunggah ke channel.</small>}{!d.thumbnail_path&&<small>Upload thumbnail JPG/PNG terlebih dahulu.</small>}{d.thumbnail_path&&!thumbnailCompatible&&<small>Ganti thumbnail WEBP menjadi JPG/PNG.</small>}</div>}
     {youtubeUploadFeedback[v.id]&&<p className={youtubeUploadFeedback[v.id].startsWith('Gagal')||youtubeUploadFeedback[v.id].startsWith('Upload gagal')||youtubeUploadFeedback[v.id].includes('catatan jadwal belum')?'error':'success'}>{youtubeUploadFeedback[v.id]}</p>}
    </div>
   </article>
