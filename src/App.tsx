@@ -115,7 +115,7 @@ type YouTubeDraft = { title:string; description:string; tags:string; hashtags:st
 function defaultYouTubeDraft():YouTubeDraft {
  return {
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
-  description:\`🌙 Welcome to Stillora Ambient
+  description:`🌙 Welcome to Stillora Ambient
 
 Find a quiet moment in a cozy midnight atmosphere.
 
@@ -131,7 +131,7 @@ Take a deep breath, slow down, and let the day gently fade away.
 ✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭
 Find Your Quiet in the Rain. ✨
 
-If this soundscape brings you a little peace, consider subscribing for more quiet nights and calming atmospheres.\`,,
+If this soundscape brings you a little peace, consider subscribing for more quiet nights and calming atmospheres.`,
   tags:'Stillora Ambient, rainy night ambience, cozy bedroom ambience, sleep music, peaceful sleep, relaxing ambient music, one hour ambience, 1 hour sleep music, night relaxation, calming soundscape, meditation ambience, reading ambience, cozy night, sleeping cat, rain inspired ambience',
   hashtags:'#StilloraAmbient #RainyNightAmbience #SleepMusic #CozyAmbience #RelaxingSoundscape',
   thumbnail_prompt:'Create a cinematic 16:9 YouTube thumbnail for a premium ambient music channel. A peaceful cozy bedroom at rainy midnight, a small cat curled up asleep on a soft bed in the foreground, a large window with delicate raindrops and a deep midnight-blue night outside, one warm amber bedside lamp, muted champagne-gold highlights, elegant navy and slate-blue palette, soft realistic lighting, tranquil premium minimalist composition, clear focal subject, high detail, no text, no letters, no logo, no watermark.',
