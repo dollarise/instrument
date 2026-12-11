@@ -606,8 +606,8 @@ Bun.serve({
         }
         const production = await readProductionForDeletion(c, uid, productionId);
         const upload = production.metadata && production.metadata.youtube_upload;
-        if (!upload || upload.status !== "uploaded" || typeof upload.video_id !== "string" || !upload.video_id) {
-          return json({ error: "Penghapusan hanya tersedia setelah YouTube mengonfirmasi upload berhasil. Video YouTube tidak akan dihapus oleh fitur ini." }, 409);
+        if (!upload || upload.status !== "uploaded" || typeof upload.video_id !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(upload.video_id)) {
+          return json({ error: "Penghapusan hanya tersedia setelah YouTube mengonfirmasi upload berhasil dengan ID video yang valid. Video YouTube tidak akan dihapus oleh fitur ini." }, 409);
         }
         if (!production.drive_file_id) {
           return json({ error: "ID file Google Drive tidak ditemukan. Penghapusan dihentikan agar data tidak terhapus sebagian." }, 409);
