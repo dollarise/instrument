@@ -192,8 +192,8 @@ def process_job(job):
     test_duration_minutes = None
     if isinstance(metadata, dict) and metadata.get("test_duration_minutes") is not None:
         test_duration_minutes = int(metadata["test_duration_minutes"])
-        if test_duration_minutes < 1 or test_duration_minutes > 10:
-            raise ValueError("Mode tes hanya mengizinkan durasi 1 sampai 10 menit.")
+        if test_duration_minutes < 1 or test_duration_minutes > 60:
+            raise ValueError("Mode tes hanya mengizinkan durasi 1 sampai 60 menit.")
     track_items = metadata.get("audio_tracks") if isinstance(metadata, dict) else None
     valid_items = [item for item in (track_items or []) if isinstance(item, dict) and item.get("path")]
     track_paths = [item["path"] for item in valid_items]
