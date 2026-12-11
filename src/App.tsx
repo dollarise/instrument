@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, AudioLines, CalendarClock, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, ImagePlus, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
+import { Activity, AudioLines, CalendarClock, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, ImagePlus, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileVideo } from 'lucide-react'
 import type { User } from '@supabase/supabase-js'
 import { Upload } from 'tus-js-client'
 import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
