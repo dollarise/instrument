@@ -5,7 +5,7 @@ import { Upload } from 'tus-js-client'
 import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
 
 type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Channel YouTube' | 'Arsip' | 'Pengaturan'
-type Production = { id:string; title:string; status:string; target_duration_hours:number; audio_path:string|null; background_video_path:string|null; created_at:string; error_message:string|null; render_progress:number }
+type Production = { id:string; title:string; status:string; target_duration_hours:number; audio_path:string|null; background_video_path:string|null; created_at:string; error_message:string|null; render_progress:number; metadata:Record<string,any>|null }
 const menus: { name: Menu; icon: typeof LayoutDashboard }[] = [
   { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Produksi Musik', icon: AudioLines },
   { name: 'Video Jadi', icon: Film }, { name: 'Channel YouTube', icon: Youtube },
@@ -55,8 +55,9 @@ function ProductionPage({user}:{user:User}) {
  const [loading,setLoading]=useState(true)
  const [message,setMessage]=useState('')
  const [error,setError]=useState('')
- const load=useCallback(async()=>{if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('productions').select('id,title,status,target_duration_hours,audio_path,background_video_path,created_at,error_message,render_progress').order('created_at',{ascending:false});if(error)setError(error.message);else setItems((data??[]) as Production[]);setLoading(false)},[])
+ const load=useCallback(async(showLoading=true)=>{if(!supabase)return;if(showLoading)setLoading(true);const {data,error}=await supabase.from('productions').select('id,title,status,target_duration_hours,audio_path,background_video_path,created_at,error_message,render_progress,metadata').order('created_at',{ascending:false});if(error)setError(error.message);else setItems((data??[]) as Production[]);setLoading(false)},[])
  useEffect(()=>{void load()},[load])
+ useEffect(()=>{const timer=window.setInterval(()=>{if(items.some(item=>item.status==='queued'||item.status==='processing'))void load(false)},4000);return()=>window.clearInterval(timer)},[items,load])
  function validate() {
    if(audioFiles.length===0||!video){setError('Pilih minimal satu file bagian musik dan video latar.');return false}
    if(audioFiles.length>6){setError('Maksimal enam bagian musik untuk satu produksi.');return false}
@@ -91,7 +92,8 @@ function ProductionPage({user}:{user:User}) {
    } finally {setBusy(false)}
  }
  const statusLabel:Record<string,string>={draft:'Draft',queued:'Menunggu render',processing:'Sedang diproses',rendered:'Video jadi',uploading:'Mengunggah',uploaded:'Terunggah',failed:'Gagal',cancelled:'Dibatalkan'}
- return <><div className="eyebrow">PRODUCTION WORKSPACE</div><section className="section-page-title"><div><h1>Produksi Musik</h1><p className="muted">Unggah instrumental dan video latar untuk menyiapkan produksi 1–6 jam.</p></div><span className="page-icon"><AudioLines size={24}/></span></section><div className="production-layout"><form className="production-form" onSubmit={createProduction}><div className="form-heading"><div><h2>Buat produksi baru</h2><p>File asli disimpan secara privat pada penyimpanan akun Anda. Hasil MP4 disimpan di Google Drive pribadi.</p></div><span className="pill">Upload bahan</span></div><label className="field-label">Nama produksi<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} placeholder="Contoh: Piano Relaxing Music"/></label><label className="field-label">Durasi video akhir<select value={hours} onChange={e=>setHours(e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n} jam</option>)}</select></label><div className="upload-grid"><MultiFilePicker files={audioFiles} onPick={setAudioFiles}/><FilePicker icon={<AudioLines/>} title="Lapisan suara hujan (opsional)" hint="MP3, WAV, M4A, AAC, FLAC, OGG" file={rainFile} accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" onPick={setRainFile}/><FilePicker icon={<FileVideo/>} title="Video latar" hint="MP4, MOV, MKV, WEBM · Disarankan 7–8 detik" file={video} accept=".mp4,.mov,.mkv,.webm,video/*" onPick={setVideo}/></div>{error&&<p className="error form-feedback">{error}</p>}{message&&<p className="success form-feedback"><CheckCircle2 size={16}/>{message}</p>}<button className="primary full" disabled={busy}>{busy?'Mengunggah bahan…':'Simpan bahan produksi'}</button><p className="tiny">Setelah disimpan, produksi masuk antrean dan worker akan mulai merender otomatis.</p></form><aside className="production-info"><div className="info-icon"><Clapperboard size={22}/></div><h3>Ketentuan bahan</h3><ul><li>Gunakan audio instrumental yang Anda miliki hak penggunaannya.</li><li>Pilih satu sampai enam file musik. Setiap bagian mendapat slot waktu dan disambungkan dengan crossfade.</li><li>Lapisan hujan opsional diputar sepanjang video.</li><li>Video latar ideal berdurasi sekitar 7–8 detik.</li><li>Durasi hasil mengikuti pilihan 1–6 jam. Bagian musik pendek akan diulang dengan crossfade.</li><li>File disimpan privat dan hanya dapat diakses akun Anda.</li></ul><div className="info-note"><b>Transisi video</b><p>Worker membuat loop visual dengan crossfade 2 detik agar sambungan terasa lebih halus.</p></div></aside></div><section className="production-list"><div className="list-heading"><div><h2>Riwayat produksi</h2><p className="muted">Daftar bahan yang pernah Anda simpan.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></div>{loading?<p className="muted">Memuat data…</p>:items.length===0?<div className="empty-state"><FolderOpen size={26}/><b>Belum ada produksi</b><span>Produksi yang Anda simpan akan muncul di sini.</span></div>:<div className="production-table">{items.map(item=><div className="production-row" key={item.id}><div className="row-file"><div className="row-file-icon"><Music2 size={18}/></div><div><b>{item.title}</b><span>{new Date(item.created_at).toLocaleString('id-ID')} · {item.target_duration_hours} jam</span></div></div><div className="row-status"><span className={'status-pill '+item.status}>{statusLabel[item.status]??item.status}</span>{item.status==='processing'&&<div className="mini-progress"><i style={{width:Math.max(0,Math.min(100,Number(item.render_progress)||0))+'%'}}/></div>}{item.error_message&&<small className="row-error">{item.error_message}</small>}</div></div>)}</div>}</section></>
+ const progressStageLabels:Record<string,string>={preparing:'Menyiapkan produksi',downloading:'Mengunduh bahan',preparing_render:'Menyiapkan proses render',rendering:'Merender video',uploading_drive:'Mengunggah ke Google Drive',completed:'Selesai',failed:'Gagal'}
+ return <><div className="eyebrow">PRODUCTION WORKSPACE</div><section className="section-page-title"><div><h1>Produksi Musik</h1><p className="muted">Unggah instrumental dan video latar untuk menyiapkan produksi 1–6 jam.</p></div><span className="page-icon"><AudioLines size={24}/></span></section><div className="production-layout"><form className="production-form" onSubmit={createProduction}><div className="form-heading"><div><h2>Buat produksi baru</h2><p>File asli disimpan secara privat pada penyimpanan akun Anda. Hasil MP4 disimpan di Google Drive pribadi.</p></div><span className="pill">Upload bahan</span></div><label className="field-label">Nama produksi<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} placeholder="Contoh: Piano Relaxing Music"/></label><label className="field-label">Durasi video akhir<select value={hours} onChange={e=>setHours(e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n} jam</option>)}</select></label><div className="upload-grid"><MultiFilePicker files={audioFiles} onPick={setAudioFiles}/><FilePicker icon={<AudioLines/>} title="Lapisan suara hujan (opsional)" hint="MP3, WAV, M4A, AAC, FLAC, OGG" file={rainFile} accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" onPick={setRainFile}/><FilePicker icon={<FileVideo/>} title="Video latar" hint="MP4, MOV, MKV, WEBM · Disarankan 7–8 detik" file={video} accept=".mp4,.mov,.mkv,.webm,video/*" onPick={setVideo}/></div>{error&&<p className="error form-feedback">{error}</p>}{message&&<p className="success form-feedback"><CheckCircle2 size={16}/>{message}</p>}<button className="primary full" disabled={busy}>{busy?'Mengunggah bahan…':'Simpan bahan produksi'}</button><p className="tiny">Setelah disimpan, produksi masuk antrean dan worker akan mulai merender otomatis.</p></form><aside className="production-info"><div className="info-icon"><Clapperboard size={22}/></div><h3>Ketentuan bahan</h3><ul><li>Gunakan audio instrumental yang Anda miliki hak penggunaannya.</li><li>Pilih satu sampai enam file musik. Setiap bagian mendapat slot waktu dan disambungkan dengan crossfade.</li><li>Lapisan hujan opsional diputar sepanjang video.</li><li>Video latar ideal berdurasi sekitar 7–8 detik.</li><li>Durasi hasil mengikuti pilihan 1–6 jam. Bagian musik pendek akan diulang dengan crossfade.</li><li>File disimpan privat dan hanya dapat diakses akun Anda.</li></ul><div className="info-note"><b>Transisi video</b><p>Worker membuat loop visual dengan crossfade 2 detik agar sambungan terasa lebih halus.</p></div></aside></div><section className="production-list"><div className="list-heading"><div><h2>Riwayat produksi</h2><p className="muted">Daftar bahan yang pernah Anda simpan.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></div>{loading?<p className="muted">Memuat data…</p>:items.length===0?<div className="empty-state"><FolderOpen size={26}/><b>Belum ada produksi</b><span>Produksi yang Anda simpan akan muncul di sini.</span></div>:<div className="production-table">{items.map(item=><div className="production-row" key={item.id}><div className="row-file"><div className="row-file-icon"><Music2 size={18}/></div><div><b>{item.title}</b><span>{new Date(item.created_at).toLocaleString('id-ID')} · {item.target_duration_hours} jam</span></div></div><div className="row-status"><span className={'status-pill '+item.status}>{statusLabel[item.status]??item.status}</span>{(item.status==='queued'||item.status==='processing')&&<div className="production-progress"><div className="progress-copy"><span>{item.status==='queued'?'Menunggu worker':(progressStageLabels[item.metadata?.progress?.stage]??'Sedang diproses')}</span><b>{Math.max(0,Math.min(100,Number(item.render_progress)||0))}%</b></div><div className="progress-track"><i style={{width:Math.max(0,Math.min(100,Number(item.render_progress)||0))+'%'}}/></div><small>{item.metadata?.progress?.detail??(item.status==='queued'?'Produksi masuk antrean render.':'Memproses produksi di server.')}</small></div>}{item.status==='rendered'&&<small className="progress-complete">100% · Video tersimpan di Google Drive</small>}{item.error_message&&<small className="row-error">{item.error_message}</small>}</div></div>)}</div>}</section></>
 }
 function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  return new Promise(async(resolve,reject)=>{
@@ -111,7 +113,40 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
-type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; filename:string }
+type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; publish_date_et:string; publish_time_et:string; publish_at:string|null; filename:string }
+function zonedParts(value:string,timeZone:string){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value))
+ return Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value])) as Record<string,string>
+}
+function isoToZonedInputs(value:string|null|undefined,timeZone='America/New_York'){
+ if(!value)return {date:'',time:'18:00'}
+ const p=zonedParts(value,timeZone)
+ return {date:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`}
+}
+function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New_York'){
+ if(!dateValue||!timeValue)return null
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue)
+ const clock=/^(\d{2}):(\d{2})$/.exec(timeValue)
+ if(!match||!clock)return null
+ const wanted={year:Number(match[1]),month:Number(match[2]),day:Number(match[3]),hour:Number(clock[1]),minute:Number(clock[2]),second:0}
+ if(wanted.month<1||wanted.month>12||wanted.day<1||wanted.day>31||wanted.hour>23||wanted.minute>59)return null
+ const target=Date.UTC(wanted.year,wanted.month-1,wanted.day,wanted.hour,wanted.minute)
+ let candidate=target
+ for(let i=0;i<5;i++){
+  const p=zonedParts(new Date(candidate).toISOString(),timeZone)
+  const represented=Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day),Number(p.hour),Number(p.minute),Number(p.second))
+  const delta=target-represented
+  candidate+=delta
+  if(delta===0)break
+ }
+ const p=zonedParts(new Date(candidate).toISOString(),timeZone)
+ if(Number(p.year)!==wanted.year||Number(p.month)!==wanted.month||Number(p.day)!==wanted.day||Number(p.hour)!==wanted.hour||Number(p.minute)!==wanted.minute)return null
+ return new Date(candidate).toISOString()
+}
+function formatZoned(value:string|null|undefined,timeZone:string){
+ if(!value)return 'Belum dipilih'
+ return new Intl.DateTimeFormat('id-ID',{timeZone,weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(new Date(value))
+}
 function defaultYouTubeDraft():YouTubeDraft {
  return {
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
@@ -143,6 +178,9 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   audience:'not_made_for_kids',
   visibility:'public',
   publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
+  publish_date_et:'',
+  publish_time_et:'18:00',
+  publish_at:null,
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
@@ -152,9 +190,13 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
  if(!saved||typeof saved!=='object')return base
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
  const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
+ const savedTime=isoToZonedInputs(typeof saved.publish_at==='string'?saved.publish_at:null)
  return {
   ...base,
   ...saved,
+  publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:savedTime.date,
+  publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||'18:00'),
+  publish_at:typeof saved.publish_at==='string'?saved.publish_at:null,
   thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility),
   tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
@@ -269,6 +311,10 @@ function ReadyVideosPage() {
    setYoutubeUploadFeedback(prev=>({...prev,[video.id]:currentUpload.status==='failed'?'Upload sebelumnya gagal. Hentikan dulu dan periksa penyebabnya sebelum mencoba lagi.':'Video ini sudah memiliki proses upload atau ID YouTube.'}))
    return
   }
+  const hasScheduleDate=Boolean(draft.publish_date_et)
+  const scheduledAt=hasScheduleDate?zonedInputToISO(draft.publish_date_et,draft.publish_time_et):null
+  if(hasScheduleDate&&!scheduledAt){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Tanggal/jam New York tidak valid atau berada pada jam perubahan daylight saving time. Pilih waktu lain.'}));return}
+  if(scheduledAt&&new Date(scheduledAt).getTime()<=Date.now()){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Jadwal tayang harus berada di masa depan menurut waktu New York.'}));return}
   if(!draft.thumbnail_path){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload thumbnail JPG/PNG terlebih dahulu agar thumbnail ikut dipasang otomatis.'}));return}
   const thumbnailExtension=draft.thumbnail_path.toLowerCase().split('.').pop()||''
   if(!['jpg','jpeg','png'].includes(thumbnailExtension)){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Ganti thumbnail menjadi JPG atau PNG agar bisa dipasang ke YouTube.'}));return}
@@ -279,6 +325,7 @@ function ReadyVideosPage() {
     ...(video.metadata??{}),
     youtube_draft:{
      ...draft,
+     publish_at:scheduledAt,
      tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
      saved_at:new Date().toISOString(),
      status:'ready'
@@ -340,18 +387,31 @@ function ReadyVideosPage() {
   }
  }
  function changeDraft(id:string,key:keyof YouTubeDraft,value:string){
-  setDrafts(prev=>({...prev,[id]:{...prev[id],[key]:value}}))
+  setDrafts(prev=>{
+   const current=prev[id]??defaultYouTubeDraft()
+   const next={...current,[key]:value}
+   if(key==='publish_date_et'||key==='publish_time_et'){
+    next.publish_at=zonedInputToISO(next.publish_date_et,next.publish_time_et)
+    next.publish_schedule=next.publish_at?'Scheduled for '+formatZoned(next.publish_at,'America/New_York')+' (ET)':'Belum dijadwalkan'
+   }
+   return {...prev,[id]:next}
+  })
   setFeedback(prev=>({...prev,[id]:''}))
  }
  async function saveDraft(video:ReadyVideo){
   if(!supabase)return
   const draft=drafts[video.id]
   if(!draft)return
+  const hasScheduleDate=Boolean(draft.publish_date_et)
+  const scheduledAt=hasScheduleDate?zonedInputToISO(draft.publish_date_et,draft.publish_time_et):null
+  if(hasScheduleDate&&!scheduledAt){setFeedback(prev=>({...prev,[video.id]:'Tanggal/jam New York tidak valid atau berada pada jam perubahan daylight saving time.'}));return}
+  if(scheduledAt&&new Date(scheduledAt).getTime()<=Date.now()){setFeedback(prev=>({...prev,[video.id]:'Jadwal tayang harus berada di masa depan menurut waktu New York.'}));return}
+  const savedDraft={...draft,publish_at:scheduledAt}
   setSaving(video.id);setFeedback(prev=>({...prev,[video.id]:''}))
   const nextMetadata={
    ...(video.metadata??{}),
    youtube_draft:{
-    ...draft,
+    ...savedDraft,
     tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
     saved_at:new Date().toISOString(),
     status:'draft'
@@ -401,7 +461,7 @@ function ReadyVideosPage() {
      <label className="metadata-field">Audiens<select style={inputStyle} value={d.audience} onChange={e=>changeDraft(v.id,'audience',e.target.value)}><option value="not_made_for_kids">Not made for kids</option><option value="made_for_kids">Made for kids</option></select></label>
      <label className="metadata-field">Visibilitas<select style={inputStyle} value={d.visibility} onChange={e=>changeDraft(v.id,'visibility',e.target.value)}><option value="private">Private (disarankan)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
     </div>
-    <label className="metadata-field">Jadwal publikasi<input style={inputStyle} value={d.publish_schedule} onChange={e=>changeDraft(v.id,'publish_schedule',e.target.value)}/></label>
+    <section className="publish-schedule-card"><div className="publish-schedule-title"><b>Jadwal tayang YouTube</b><span>Zona waktu acuan: Eastern Time · America/New_York</span></div><div className="metadata-settings-grid"><label className="metadata-field">Tanggal tayang (New York)<input style={inputStyle} type="date" value={d.publish_date_et} onChange={e=>changeDraft(v.id,'publish_date_et',e.target.value)}/></label><label className="metadata-field">Jam tayang (ET)<input style={inputStyle} type="time" value={d.publish_time_et} onChange={e=>changeDraft(v.id,'publish_time_et',e.target.value)}/></label></div><div className="publish-time-conversion"><div><small>WAKTU INTERNASIONAL · NEW YORK</small><b>{d.publish_at?formatZoned(d.publish_at,'America/New_York'):'Pilih tanggal dan jam tayang'}</b></div><div><small>WAKTU INDONESIA · WIB</small><b>{d.publish_at?formatZoned(d.publish_at,'Asia/Jakarta'):'Tanggal dan jam WIB akan dihitung otomatis'}</b></div></div>{d.publish_date_et&&!d.publish_at&&<small className="row-error">Waktu ini tidak valid pada zona New York. Periksa tanggal/jam, termasuk perubahan daylight saving time.</small>}{d.publish_at&&<small className="schedule-note">Video akan diunggah sebagai Private terjadwal dan otomatis tayang pada waktu di atas. Kosongkan tanggal jika ingin upload langsung.</small>}<div className="schedule-presets"><span>Slot rekomendasi:</span><button type="button" className="schedule-preset" onClick={()=>changeDraft(v.id,'publish_time_et','18:00')}>18.00 ET</button><button type="button" className="schedule-preset" onClick={()=>changeDraft(v.id,'publish_time_et','21:00')}>21.00 ET</button></div></section>
     <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
     <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Thumbnail akan dipasang otomatis setelah YouTube memberi ID video.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
     {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
