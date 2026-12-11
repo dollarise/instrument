@@ -12,35 +12,39 @@ def duration(path, kind):
     return value
 
 def make_seamless_background(source_path, destination_path, source_duration):
-    # Build a loop whose last frame blends back into the first visible frame.
-    if source_duration <= 4.5:
-        return source_path
-    fade = 2.0
-    body_end = source_duration - fade
-    graph = (
-        "[0:v]split=3[whole][tail][head];"
-        f"[whole]trim=start={fade}:end={body_end:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[body];"
-        f"[tail]trim=start={body_end:.3f}:end={source_duration:.3f},setpts=PTS-STARTPTS,fps=30,settb=AVTB[tailclip];"
-        f"[head]trim=start=0:end={fade},setpts=PTS-STARTPTS,fps=30,settb=AVTB[headclip];"
-        f"[tailclip][headclip]xfade=transition=fade:duration={fade}:offset=0[blend];"
-        "[body][blend]concat=n=2:v=1:a=0[outv]"
-    )
-    log_path = destination_path.with_suffix(".loop.log")
-    command = [
-        "ffmpeg", "-hide_banner", "-y", "-i", str(source_path),
-        "-filter_complex", graph, "-map", "[outv]", "-an",
-        "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "ultrafast"),
-        "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", "-threads", "2", "-filter_complex_threads", "1", str(destination_path),
-    ]
-    with log_path.open("w+", encoding="utf-8") as log_file:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log_file, text=True)
-        if result.returncode:
-            log_file.flush()
-            log_file.seek(0)
-            raise RuntimeError(f"Gagal membuat loop visual crossfade: {log_file.read()[-3000:]}")
-    return destination_path
+    # Stillora Ambient requires one native 8-second, silent, seamless source.
+    # Do not crossfade it: crossfading shortens the loop and changes the approved
+    # 8-second cycle. Validate duration and compare the first/last visible frames.
+    info = probe(source_path)
+    streams = info.get("streams", [])
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if not video_stream:
+        raise ValueError("Video latar tidak memiliki track video.")
+    if any(s.get("codec_type") == "audio" for s in streams):
+        raise ValueError("Video latar harus tanpa audio. Gunakan satu file musik Suno saja.")
+    if abs(float(source_duration) - 8.0) > 0.10:
+        raise ValueError(
+            f"Durasi video latar harus tepat 8 detik; terdeteksi {source_duration:.3f} detik."
+        )
 
+    scale = ["-vf", "scale=64:36:flags=area", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
+    first = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(source_path), *scale],
+        check=True, capture_output=True
+    ).stdout
+    last = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.05", "-i", str(source_path), *scale],
+        check=True, capture_output=True
+    ).stdout
+    if not first or len(first) != len(last):
+        raise ValueError("Gagal memeriksa kecocokan frame awal dan akhir video latar.")
+    mean_difference = sum(abs(a - b) for a, b in zip(first, last)) / len(first)
+    if mean_difference > 12.0:
+        raise ValueError(
+            f"Loop video latar belum mulus: perbedaan frame awal/akhir {mean_difference:.2f}/255 "
+            "(batas 12). Buat ulang video latar 8 detik dengan frame awal dan akhir yang cocok."
+        )
+    return source_path
 
 def make_seamless_audio(source_path, destination_path, source_duration):
     # Pre-render one short seamless loop per source. This avoids creating dozens
