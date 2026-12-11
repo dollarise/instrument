@@ -139,7 +139,13 @@ def upload_result_to_drive(local_file, production_title, production_id):
         json=metadata,
         timeout=60,
     )
-    response.raise_for_status()
+    if not response.ok:
+        # Preserve Google's structured error so permission, scope, quota, and
+        # policy failures can be distinguished without exposing OAuth secrets.
+        detail = (response.text or "")[:2000]
+        raise RuntimeError(
+            f"Google Drive session creation failed (HTTP {response.status}): {detail}"
+        )
     upload_url = response.headers.get("Location")
     if not upload_url:
         raise RuntimeError("Google Drive tidak memberikan URL upload resumable.")
