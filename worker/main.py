@@ -144,7 +144,7 @@ def upload_result_to_drive(local_file, production_title, production_id):
         # policy failures can be distinguished without exposing OAuth secrets.
         detail = (response.text or "")[:2000]
         raise RuntimeError(
-            f"Google Drive session creation failed (HTTP {response.status}): {detail}"
+            f"Google Drive session creation failed (HTTP {response.status_code}): {detail}"
         )
     upload_url = response.headers.get("Location")
     if not upload_url:
