@@ -111,11 +111,11 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
-type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; playlist:string; category:string; language:string; audience:string; visibility:string; filename:string }
+type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; filename:string }
 function defaultYouTubeDraft():YouTubeDraft {
  return {
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
-  description:'🌙 Welcome to Stillora Ambient\\n\\nFind a quiet moment in a cozy midnight atmosphere.\\n\\nSettle into a peaceful bedroom scene with a softly sleeping cat and a gentle, rain-inspired ambient soundscape. Let this one-hour atmosphere accompany your evening wind-down, reading, meditation, or rest.\\n\\n✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫\\n☾ Unwinding before sleep\\n♫ Quiet reading & relaxation\\n☁ Meditation and peaceful moments\\n\\nTake a deep breath, slow down, and let the day gently fade away.\\n\\n✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭\\nFind Your Quiet in the Rain. ✨\\n\\nIf this soundscape brings you a little peace, consider subscribing for more quiet nights and calming atmospheres.',
+  description:'🌙 Welcome to Stillora Ambient\n\nFind a quiet moment in a cozy midnight atmosphere.\n\nSettle into a peaceful bedroom scene with a softly sleeping cat and a gentle, rain-inspired ambient soundscape. Let this one-hour atmosphere accompany your evening wind-down, reading, meditation, or rest.\n\n✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫\n☾ Unwinding before sleep\n♫ Quiet reading & relaxation\n☁ Meditation and peaceful moments\n\nTake a deep breath, slow down, and let the day gently fade away.\n\n✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭\nFind Your Quiet in the Rain. ✨\n\nIf this soundscape brings you a little peace, consider subscribing for more quiet nights and calming atmospheres.',
   tags:'Stillora Ambient, rainy night ambience, cozy bedroom ambience, sleep music, peaceful sleep, relaxing ambient music, one hour ambience, 1 hour sleep music, night relaxation, calming soundscape, meditation ambience, reading ambience, cozy night, sleeping cat, rain inspired ambience',
   hashtags:'#StilloraAmbient #RainyNightAmbience #SleepMusic #CozyAmbience #RelaxingSoundscape',
   thumbnail_prompt:'Create a cinematic 16:9 YouTube thumbnail for a premium ambient music channel. A peaceful cozy bedroom at rainy midnight, a small cat curled up asleep on a soft bed in the foreground, a large window with delicate raindrops and a deep midnight-blue night outside, one warm amber bedside lamp, muted champagne-gold highlights, elegant navy and slate-blue palette, soft realistic lighting, tranquil premium minimalist composition, clear focal subject, high detail, no text, no letters, no logo, no watermark.',
@@ -124,6 +124,7 @@ function defaultYouTubeDraft():YouTubeDraft {
   language:'English',
   audience:'not_made_for_kids',
   visibility:'private',
+  publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
@@ -216,6 +217,7 @@ function ReadyVideosPage() {
      <label className="metadata-field">Audiens<select style={inputStyle} value={d.audience} onChange={e=>changeDraft(v.id,'audience',e.target.value)}><option value="not_made_for_kids">Not made for kids</option><option value="made_for_kids">Made for kids</option></select></label>
      <label className="metadata-field">Visibilitas<select style={inputStyle} value={d.visibility} onChange={e=>changeDraft(v.id,'visibility',e.target.value)}><option value="private">Private (disarankan)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
     </div>
+    <label className="metadata-field">Jadwal publikasi<input style={inputStyle} value={d.publish_schedule} onChange={e=>changeDraft(v.id,'publish_schedule',e.target.value)}/></label>
     <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
     <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Upload otomatis tetap nonaktif sampai pengujian selesai.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
     {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
