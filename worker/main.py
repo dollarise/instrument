@@ -270,6 +270,8 @@ def process_job(job):
                         "render_progress": percent,
                         "updated_at": utc_now().isoformat(),
                     })
+                except WorkerShutdown:
+                    raise
                 except Exception as exc:
                     print(f"Progress update warning for {job_id} at {percent}%: {exc}", flush=True)
 
