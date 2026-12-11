@@ -125,8 +125,8 @@ function isoToZonedInputs(value:string|null|undefined,timeZone='America/New_York
 }
 function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New_York'){
  if(!dateValue||!timeValue)return null
- const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue)
- const clock=/^(\d{2}):(\d{2})$/.exec(timeValue)
+ const match=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateValue)
+ const clock=/^(\\d{2}):(\\d{2})$/.exec(timeValue)
  if(!match||!clock)return null
  const wanted={year:Number(match[1]),month:Number(match[2]),day:Number(match[3]),hour:Number(clock[1]),minute:Number(clock[2]),second:0}
  if(wanted.month<1||wanted.month>12||wanted.day<1||wanted.day>31||wanted.hour>23||wanted.minute>59)return null
@@ -139,8 +139,16 @@ function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New
   candidate+=delta
   if(delta===0)break
  }
- const p=zonedParts(new Date(candidate).toISOString(),timeZone)
- if(Number(p.year)!==wanted.year||Number(p.month)!==wanted.month||Number(p.day)!==wanted.day||Number(p.hour)!==wanted.hour||Number(p.minute)!==wanted.minute)return null
+ const matchesRequestedTime=(instant:number)=>{
+  const p=zonedParts(new Date(instant).toISOString(),timeZone)
+  return Number(p.year)===wanted.year&&Number(p.month)===wanted.month&&Number(p.day)===wanted.day&&Number(p.hour)===wanted.hour&&Number(p.minute)===wanted.minute
+ }
+ if(!matchesRequestedTime(candidate))return null
+ // During the autumn DST change, a local time such as 01:30 occurs twice.
+ // Reject it rather than silently choosing one of two different UTC instants.
+ for(let offset=-180;offset<=180;offset+=15){
+  if(offset!==0&&matchesRequestedTime(candidate+offset*60_000))return null
+ }
  return new Date(candidate).toISOString()
 }
 function formatZoned(value:string|null|undefined,timeZone:string){
