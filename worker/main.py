@@ -189,6 +189,11 @@ def process_job(job):
     if not job.get("background_video_path"):
         raise ValueError("File video latar belum lengkap.")
     metadata = job.get("metadata") or {}
+    test_duration_minutes = None
+    if isinstance(metadata, dict) and metadata.get("test_duration_minutes") is not None:
+        test_duration_minutes = int(metadata["test_duration_minutes"])
+        if test_duration_minutes < 1 or test_duration_minutes > 10:
+            raise ValueError("Mode tes hanya mengizinkan durasi 1 sampai 10 menit.")
     track_items = metadata.get("audio_tracks") if isinstance(metadata, dict) else None
     valid_items = [item for item in (track_items or []) if isinstance(item, dict) and item.get("path")]
     track_paths = [item["path"] for item in valid_items]
@@ -233,7 +238,9 @@ def process_job(job):
                     print(f"Progress update warning for {job_id} at {percent}%: {exc}", flush=True)
 
             duration, audio_duration, background_duration = render(
-                audio_paths, background, output, hours, progress, rain_path=rain_audio, track_weights=track_weights
+                audio_paths, background, output, hours, progress, rain_path=rain_audio,
+                track_weights=track_weights,
+                target_duration_seconds=(test_duration_minutes * 60) if test_duration_minutes else None,
             )
             drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
             update_job(job_id, {
