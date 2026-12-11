@@ -110,15 +110,45 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
   task.start()
  })
 }
+type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
+type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; playlist:string; category:string; language:string; audience:string; visibility:string; filename:string }
+function defaultYouTubeDraft():YouTubeDraft {
+ return {
+  title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
+  description:'🌙 Welcome to Stillora Ambient\\n\\nFind a quiet moment in a cozy midnight atmosphere.\\n\\nSettle into a peaceful bedroom scene with a softly sleeping cat and a gentle, rain-inspired ambient soundscape. Let this one-hour atmosphere accompany your evening wind-down, reading, meditation, or rest.\\n\\n✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫\\n☾ Unwinding before sleep\\n♫ Quiet reading & relaxation\\n☁ Meditation and peaceful moments\\n\\nTake a deep breath, slow down, and let the day gently fade away.\\n\\n✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭\\nFind Your Quiet in the Rain. ✨\\n\\nIf this soundscape brings you a little peace, consider subscribing for more quiet nights and calming atmospheres.',
+  tags:'Stillora Ambient, rainy night ambience, cozy bedroom ambience, sleep music, peaceful sleep, relaxing ambient music, one hour ambience, 1 hour sleep music, night relaxation, calming soundscape, meditation ambience, reading ambience, cozy night, sleeping cat, rain inspired ambience',
+  hashtags:'#StilloraAmbient #RainyNightAmbience #SleepMusic #CozyAmbience #RelaxingSoundscape',
+  thumbnail_prompt:'Create a cinematic 16:9 YouTube thumbnail for a premium ambient music channel. A peaceful cozy bedroom at rainy midnight, a small cat curled up asleep on a soft bed in the foreground, a large window with delicate raindrops and a deep midnight-blue night outside, one warm amber bedside lamp, muted champagne-gold highlights, elegant navy and slate-blue palette, soft realistic lighting, tranquil premium minimalist composition, clear focal subject, high detail, no text, no letters, no logo, no watermark.',
+  playlist:'Rainy Night Ambience | Sleep & Relaxation',
+  category:'Music',
+  language:'English',
+  audience:'not_made_for_kids',
+  visibility:'private',
+  filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
+ }
+}
+function draftFromVideo(video:ReadyVideo):YouTubeDraft {
+ const base=defaultYouTubeDraft()
+ const saved=video.metadata?.youtube_draft
+ if(!saved||typeof saved!=='object')return base
+ return {...base,...saved,tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)}
+}
 function ReadyVideosPage() {
- const [videos,setVideos]=useState<{id:string;title:string;drive_file_id:string;created_at:string;target_duration_hours:number;output_duration_seconds:number|null}[]>([])
+ const [videos,setVideos]=useState<ReadyVideo[]>([])
+ const [drafts,setDrafts]=useState<Record<string,YouTubeDraft>>({})
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
+ const [saving,setSaving]=useState<string|null>(null)
+ const [feedback,setFeedback]=useState<Record<string,string>>({})
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
-  const {data,error}=await supabase.from('productions').select('id,title,drive_file_id,created_at,target_duration_hours,output_duration_seconds').eq('status','rendered').not('drive_file_id','is',null).order('render_completed_at',{ascending:false})
-  if(error){setError(error.message);setVideos([])}else setVideos(data??[])
+  const {data,error}=await supabase.from('productions').select('id,title,drive_file_id,created_at,target_duration_hours,output_duration_seconds,metadata').eq('status','rendered').not('drive_file_id','is',null).order('render_completed_at',{ascending:false})
+  if(error){setError(error.message);setVideos([])}else{
+   const rows=(data??[]) as ReadyVideo[]
+   setVideos(rows)
+   setDrafts(Object.fromEntries(rows.map(v=>[v.id,draftFromVideo(v)])))
+  }
   setLoading(false)
  },[])
  useEffect(()=>{void load()},[load])
@@ -136,9 +166,63 @@ function ReadyVideosPage() {
   if(videos.length)void sign();else setUrls({})
   return ()=>{active=false}
  },[videos])
- return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render sebelum metadata AI dan publikasi ke YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=><article className="ready-video-card" key={v.id}>{urls[v.id]?<video controls preload="metadata" src={urls[v.id]}/>:<div className="video-loading">Mempersiapkan pratinjau…</div>}<div className="ready-video-copy"><b>{v.title}</b><span>{v.target_duration_hours} jam · {new Date(v.created_at).toLocaleString('id-ID')}</span><small>Hasil render tersimpan di Google Drive privat. Metadata AI dan upload YouTube akan diaktifkan pada tahap berikutnya.</small></div></article>)}</div>}</>
+ function changeDraft(id:string,key:keyof YouTubeDraft,value:string){
+  setDrafts(prev=>({...prev,[id]:{...prev[id],[key]:value}}))
+  setFeedback(prev=>({...prev,[id]:''}))
+ }
+ async function saveDraft(video:ReadyVideo){
+  if(!supabase)return
+  const draft=drafts[video.id]
+  if(!draft)return
+  setSaving(video.id);setFeedback(prev=>({...prev,[video.id]:''}))
+  const nextMetadata={
+   ...(video.metadata??{}),
+   youtube_draft:{
+    ...draft,
+    tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
+    saved_at:new Date().toISOString(),
+    status:'draft'
+   }
+  }
+  const {error}=await supabase.from('productions').update({metadata:nextMetadata}).eq('id',video.id).select('id').single()
+  if(error)setFeedback(prev=>({...prev,[video.id]:'Gagal menyimpan: '+error.message}))
+  else{
+   video.metadata=nextMetadata
+   setFeedback(prev=>({...prev,[video.id]:'Metadata berhasil disimpan. Belum ada upload ke YouTube.'}))
+  }
+  setSaving(null)
+ }
+ const inputStyle:React.CSSProperties={width:'100%',border:'1px solid #303b55',borderRadius:8,background:'#0b1221',color:'#edf1fb',padding:11,font:'inherit',fontSize:12,outline:'none'}
+ const textareaStyle:React.CSSProperties={...inputStyle,minHeight:105,resize:'vertical',lineHeight:1.6}
+ return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render dan lengkapi paket metadata sebelum publikasi YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=>{
+  const d=drafts[v.id]??defaultYouTubeDraft()
+  const isTest=Boolean(v.metadata?.test_duration_minutes)
+  return <article className="ready-video-card ready-video-card-expanded" key={v.id}>
+   {urls[v.id]?<video controls preload="metadata" src={urls[v.id]}/>:<div className="video-loading">Mempersiapkan pratinjau…</div>}
+   <div className="ready-video-copy"><b>{v.title}</b><span>{Math.round((v.output_duration_seconds??v.target_duration_hours*3600)/60)} menit · {new Date(v.created_at).toLocaleString('id-ID')}</span>
+    {isTest&&<div className="metadata-warning"><b>Video uji</b><span>Ini hasil tes render/RAM. Tinjau audio dan visual sebelum menjadikannya video publik.</span></div>}
+   </div>
+   <div className="youtube-metadata-editor">
+    <div className="metadata-heading"><div><b>Metadata YouTube</b><span>Siapkan judul, deskripsi, tag, thumbnail, dan pengaturan publikasi.</span></div><span className="metadata-draft-pill">DRAFT</span></div>
+    <label className="metadata-field">Judul YouTube<input style={inputStyle} maxLength={100} value={d.title} onChange={e=>changeDraft(v.id,'title',e.target.value)}/><small>{d.title.length}/100 karakter</small></label>
+    <label className="metadata-field">Deskripsi<textarea style={textareaStyle} rows={9} value={d.description} onChange={e=>changeDraft(v.id,'description',e.target.value)}/></label>
+    <label className="metadata-field">Tags / keywords<textarea style={{...textareaStyle,minHeight:75}} rows={3} value={d.tags} onChange={e=>changeDraft(v.id,'tags',e.target.value)} placeholder="Pisahkan tag dengan koma"/></label>
+    <label className="metadata-field">Hashtag<input style={inputStyle} value={d.hashtags} onChange={e=>changeDraft(v.id,'hashtags',e.target.value)}/></label>
+    <label className="metadata-field">Playlist yang disarankan<input style={inputStyle} value={d.playlist} onChange={e=>changeDraft(v.id,'playlist',e.target.value)}/></label>
+    <label className="metadata-field">Prompt thumbnail Google Flow<textarea style={textareaStyle} rows={5} value={d.thumbnail_prompt} onChange={e=>changeDraft(v.id,'thumbnail_prompt',e.target.value)}/></label>
+    <div className="metadata-settings-grid">
+     <label className="metadata-field">Kategori<select style={inputStyle} value={d.category} onChange={e=>changeDraft(v.id,'category',e.target.value)}><option>Music</option><option>Entertainment</option><option>People & Blogs</option></select></label>
+     <label className="metadata-field">Bahasa<select style={inputStyle} value={d.language} onChange={e=>changeDraft(v.id,'language',e.target.value)}><option>English</option><option>Indonesian</option></select></label>
+     <label className="metadata-field">Audiens<select style={inputStyle} value={d.audience} onChange={e=>changeDraft(v.id,'audience',e.target.value)}><option value="not_made_for_kids">Not made for kids</option><option value="made_for_kids">Made for kids</option></select></label>
+     <label className="metadata-field">Visibilitas<select style={inputStyle} value={d.visibility} onChange={e=>changeDraft(v.id,'visibility',e.target.value)}><option value="private">Private (disarankan)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
+    </div>
+    <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
+    <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Upload otomatis tetap nonaktif sampai pengujian selesai.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
+    {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
+   </div>
+  </article>
+ })}</div>}</>
 }
-
 const YOUTUBE_OAUTH_API = 'https://youtube-oauth-production.up.railway.app'
 type YouTubeConnection = { connected:boolean; channel_id?:string; channel_title?:string; connected_at?:string; granted_scopes?:string[] }
 function YouTubeChannelPage({user}:{user:User}) {
