@@ -148,7 +148,14 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
  const base=defaultYouTubeDraft()
  const saved=video.metadata?.youtube_draft
  if(!saved||typeof saved!=='object')return base
- return {...base,...saved,tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)}
+ const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
+ const isLegacyPlainThumbnail=/no text,\\s*no letters,\\s*no logo,\\s*no watermark/i.test(savedThumbnail)
+ return {
+  ...base,
+  ...saved,
+  thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
+ }
 }
 function ReadyVideosPage() {
  const [videos,setVideos]=useState<ReadyVideo[]>([])
