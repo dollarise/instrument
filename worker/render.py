@@ -31,7 +31,7 @@ def make_seamless_background(source_path, destination_path, source_duration):
         "-filter_complex", graph, "-map", "[outv]", "-an",
         "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
         "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", str(destination_path),
+        "-movflags", "+faststart", "-threads", "2", "-filter_complex_threads", "1", str(destination_path),
     ]
     with log_path.open("w+", encoding="utf-8") as log_file:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log_file, text=True)
@@ -90,7 +90,7 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     cmd=["ffmpeg","-hide_banner","-y"]
     for p in audio_paths: cmd += ["-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
-    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats",str(output_path)]
+    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","2",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
