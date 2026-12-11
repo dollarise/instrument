@@ -141,7 +141,7 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   category:'Music',
   language:'English',
   audience:'not_made_for_kids',
-  visibility:'private',
+  visibility:'public',
   publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
@@ -156,6 +156,7 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
   ...base,
   ...saved,
   thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility),
   tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
  }
 }
