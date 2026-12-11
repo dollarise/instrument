@@ -29,7 +29,7 @@ def make_seamless_background(source_path, destination_path, source_duration):
     command = [
         "ffmpeg", "-hide_banner", "-y", "-i", str(source_path),
         "-filter_complex", graph, "-map", "[outv]", "-an",
-        "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
+        "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "ultrafast"),
         "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", "-threads", "2", "-filter_complex_threads", "1", str(destination_path),
     ]
@@ -41,12 +41,46 @@ def make_seamless_background(source_path, destination_path, source_duration):
             raise RuntimeError(f"Gagal membuat loop visual crossfade: {log_file.read()[-3000:]}")
     return destination_path
 
+
+def make_seamless_audio(source_path, destination_path, source_duration):
+    # Pre-render one short seamless loop per source. This avoids creating dozens
+    # of split audio branches (and large adelay buffers) in the final 2-hour graph.
+    fade = min(4.0, max(0.5, source_duration / 10.0))
+    body_end = source_duration - fade
+    graph = (
+        "[0:a]asplit=3[whole][tail][head];"
+        f"[whole]atrim=start={fade}:end={body_end:.3f},asetpts=PTS-STARTPTS[body];"
+        f"[tail]atrim=start={body_end:.3f}:end={source_duration:.3f},asetpts=PTS-STARTPTS[tailclip];"
+        f"[head]atrim=start=0:end={fade:.3f},asetpts=PTS-STARTPTS[headclip];"
+        f"[tailclip][headclip]acrossfade=d={fade:.3f}:c1=tri:c2=tri[blend];"
+        "[body][blend]concat=n=2:v=0:a=1[outa]"
+    )
+    log_path = destination_path.with_suffix(".loop.log")
+    command = [
+        "ffmpeg", "-hide_banner", "-y", "-i", str(source_path),
+        "-filter_complex", graph, "-map", "[outa]",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-threads", "1", "-filter_complex_threads", "1",
+        str(destination_path),
+    ]
+    with log_path.open("w+", encoding="utf-8") as log_file:
+        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=log_file)
+        if result.returncode:
+            log_file.flush()
+            log_file.seek(0)
+            raise RuntimeError(f"Gagal membuat loop musik {source_path.name}: {log_file.read()[-3000:]}")
+    return destination_path
+
 def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None):
     target=int(target_hours)*3600
     if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
     track_durations=[duration(p,"audio") for p in audio_paths]
     bg_duration=duration(background_path,"video")
     if rain_path: duration(rain_path,"audio")
+    looped_audio = [
+        make_seamless_audio(p, output_path.with_name(f"music-loop-{i:02d}.m4a"), track_durations[i])
+        for i, p in enumerate(audio_paths)
+    ]
     seamless_background=make_seamless_background(
         background_path, output_path.with_name("background-seamless.mp4"), bg_duration
     )
@@ -66,19 +100,14 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
         start=max(0.0,boundaries[i]-(fade_between if i else 0.0))
         end=boundaries[i+1]
         span=end-start
-        loop_fade=min(fade_between,max(0.5,source_duration/5),span/4)
-        repeats=max(1,int(__import__("math").ceil((span-loop_fade)/max(0.5,source_duration-loop_fade))))
-        split_labels="".join(f"[part{i}_{n}]" for n in range(repeats))
-        filters.append(f"[{i}:a]asplit={repeats}{split_labels}")
-        for n in range(repeats):
-            filters.append(f"[part{i}_{n}]atrim=duration={source_duration:.3f},asetpts=PTS-STARTPTS[clip{i}_{n}]")
-        current=f"[clip{i}_0]"
-        for n in range(1,repeats):
-            out=f"[join{i}_{n}]"
-            filters.append(f"{current}[clip{i}_{n}]acrossfade=d={loop_fade:.3f}:c1=tri:c2=tri{out}")
-            current=out
         fade_out=min(8.0,span/5)
-        filters.append(f"{current}atrim=duration={span:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d={fade_out:.3f},afade=t=out:st={max(0,span-fade_out):.3f}:d={fade_out:.3f},volume=0.72,adelay={int(start*1000)}|{int(start*1000)}[music{i}]")
+        filters.append(
+            f"[{i}:a]atrim=duration={span:.3f},"
+            f"asetpts=PTS-STARTPTS+{start:.3f}/TB,"
+            f"afade=t=in:st=0:d={fade_out:.3f},"
+            f"afade=t=out:st={max(0,span-fade_out):.3f}:d={fade_out:.3f},"
+            f"volume=0.72[music{i}]"
+        )
         labels.append(f"[music{i}]")
     if rain_path:
         filters.append(f"[{rain_index}:a]atrim=duration={target:.3f},asetpts=PTS-STARTPTS,volume=0.28[rain]")
@@ -88,9 +117,9 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     graph=";".join(filters); output_path.parent.mkdir(parents=True,exist_ok=True)
     log=output_path.with_suffix(".ffmpeg.log"); script=output_path.with_suffix(".filter.txt"); script.write_text(graph,encoding="utf-8")
     cmd=["ffmpeg","-hide_banner","-y"]
-    for p in audio_paths: cmd += ["-i",str(p)]
+    for p in looped_audio: cmd += ["-stream_loop","-1","-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
-    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","2",str(output_path)]
+    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-filter_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","1","-x264-params","rc-lookahead=10:sync-lookahead=0:bframes=2:ref=1",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
