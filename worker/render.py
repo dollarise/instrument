@@ -71,8 +71,10 @@ def make_seamless_audio(source_path, destination_path, source_duration):
             raise RuntimeError(f"Gagal membuat loop musik {source_path.name}: {log_file.read()[-3000:]}")
     return destination_path
 
-def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None):
-    target=int(target_hours)*3600
+def render(audio_paths, background_path, output_path, target_hours, progress_callback, rain_path=None, track_weights=None, target_duration_seconds=None):
+    target=int(target_duration_seconds) if target_duration_seconds is not None else int(target_hours)*3600
+    if target < 60 or target > 6 * 3600:
+        raise ValueError("Durasi render harus antara 1 menit dan 6 jam.")
     if not audio_paths: raise ValueError("Minimal satu bagian musik harus tersedia.")
     track_durations=[duration(p,"audio") for p in audio_paths]
     bg_duration=duration(background_path,"video")
