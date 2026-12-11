@@ -25,3 +25,15 @@
 .metadata-footer>span{font-size:9px;line-height:1.5;color:#8290aa;max-width:58%}
 .metadata-footer .primary{white-space:nowrap;padding:10px 12px}
 @media(max-width:600px){.metadata-settings-grid{grid-template-columns:1fr}.metadata-footer{align-items:stretch;flex-direction:column}.metadata-footer>span{max-width:none}.metadata-footer .primary{width:100%}}
+
+.thumbnail-manager{display:grid;gap:9px;padding:13px;border:1px solid #303b55;border-radius:10px;background:#0b1221}
+.thumbnail-manager-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.thumbnail-manager-heading b{font-size:11px;color:#e2e8f5}
+.thumbnail-manager-heading span,.thumbnail-filename{font-size:9px;color:#8290aa}
+.thumbnail-preview,.thumbnail-empty{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#111a2b}
+.thumbnail-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;border:1px dashed #465273;color:#8795ae;font-size:10px}
+.thumbnail-upload-button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 14px;border-radius:8px;border:1px solid #6358a5;background:#272548;color:#d7d1ff;font-size:11px;font-weight:700;cursor:pointer}
+.thumbnail-upload-button:hover{background:#34305e}
+.thumbnail-upload-button input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.thumbnail-upload-button.disabled{opacity:.6;pointer-events:none}
+.thumbnail-manager .error,.thumbnail-manager .success{font-size:10px;line-height:1.5;margin:0}
