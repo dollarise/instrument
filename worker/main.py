@@ -284,7 +284,8 @@ def main():
             except Exception as exc:
                 print(f"Production {job['id']} failed: {exc}", flush=True)
                 attempts = int(job.get("attempt_count") or 1)
-                status = "failed" if attempts >= 12 else "queued"
+                # A failed job is terminal: diagnose before any manual re-queue.
+                status = "failed"
                 try:
                     update_job(job["id"], {
                     "status": status,
