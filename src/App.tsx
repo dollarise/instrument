@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, Archive, AudioLines, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
+import { Activity, Archive, AudioLines, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, ImagePlus, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
 import type { User } from '@supabase/supabase-js'
 import { Upload } from 'tus-js-client'
 import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
@@ -111,7 +111,7 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
-type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; filename:string }
+type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; filename:string }
 function defaultYouTubeDraft():YouTubeDraft {
  return {
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
@@ -164,6 +164,9 @@ function ReadyVideosPage() {
  const [error,setError]=useState('')
  const [saving,setSaving]=useState<string|null>(null)
  const [feedback,setFeedback]=useState<Record<string,string>>({})
+ const [thumbnailUrls,setThumbnailUrls]=useState<Record<string,string>>({})
+ const [thumbnailBusy,setThumbnailBusy]=useState<Record<string,boolean>>({})
+ const [thumbnailFeedback,setThumbnailFeedback]=useState<Record<string,string>>({})
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
@@ -176,6 +179,21 @@ function ReadyVideosPage() {
   setLoading(false)
  },[])
  useEffect(()=>{void load()},[load])
+ useEffect(()=>{
+  let active=true
+  async function signThumbnails(){
+   if(!supabase)return
+   const entries=await Promise.all(videos.map(async video=>{
+    const path=video.metadata?.youtube_draft?.thumbnail_path
+    if(typeof path!=='string'||!path)return [video.id,''] as const
+    const {data,error}=await supabase!.storage.from('instrument-thumbnails').createSignedUrl(path,3600)
+    return [video.id,error?'':(data?.signedUrl??'')] as const
+   }))
+   if(active)setThumbnailUrls(Object.fromEntries(entries.filter(([,url])=>url)))
+  }
+  if(videos.length)void signThumbnails();else setThumbnailUrls({})
+  return ()=>{active=false}
+ },[videos])
  const [urls,setUrls]=useState<Record<string,string>>({})
  useEffect(()=>{
   let active=true
@@ -190,6 +208,53 @@ function ReadyVideosPage() {
   if(videos.length)void sign();else setUrls({})
   return ()=>{active=false}
  },[videos])
+ async function uploadThumbnail(video:ReadyVideo,file:File){
+  if(!supabase)return
+  const allowedTypes=['image/jpeg','image/png','image/webp']
+  if(!allowedTypes.includes(file.type)){
+   setThumbnailFeedback(prev=>({...prev,[video.id]:'Format harus JPG, PNG, atau WEBP.'}))
+   return
+  }
+  if(file.size>10*1024*1024){
+   setThumbnailFeedback(prev=>({...prev,[video.id]:'Ukuran thumbnail maksimal 10 MB.'}))
+   return
+  }
+  setThumbnailBusy(prev=>({...prev,[video.id]:true}))
+  setThumbnailFeedback(prev=>({...prev,[video.id]:''}))
+  try{
+   const {data:userData,error:userError}=await supabase.auth.getUser()
+   if(userError||!userData.user)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
+   const extension=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg'
+   const path=userData.user.id+'/'+video.id+'/thumbnail.'+extension
+   const {error:uploadError}=await supabase.storage.from('instrument-thumbnails').upload(path,file,{contentType:file.type,cacheControl:'3600',upsert:true})
+   if(uploadError)throw uploadError
+   const currentDraft=drafts[video.id]??draftFromVideo(video)
+   const nextDraft={...currentDraft,thumbnail_path:path,thumbnail_filename:file.name}
+   const nextMetadata={
+    ...(video.metadata??{}),
+    youtube_draft:{
+     ...nextDraft,
+     tags:nextDraft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
+     saved_at:new Date().toISOString(),
+     status:'draft'
+    }
+   }
+   const {error:saveError}=await supabase.from('productions').update({metadata:nextMetadata}).eq('id',video.id).select('id').single()
+   if(saveError)throw new Error('Thumbnail sudah terunggah, tetapi metadata belum tersimpan: '+saveError.message+' Silakan unggah ulang untuk mencoba menyimpan.')
+   const oldPath=video.metadata?.youtube_draft?.thumbnail_path
+   video.metadata=nextMetadata
+   setVideos(prev=>prev.map(item=>item.id===video.id?{...item,metadata:nextMetadata}:item))
+   setDrafts(prev=>({...prev,[video.id]:nextDraft}))
+   const {data:signed,error:signedError}=await supabase.storage.from('instrument-thumbnails').createSignedUrl(path,3600)
+   if(!signedError&&signed?.signedUrl)setThumbnailUrls(prev=>({...prev,[video.id]:signed.signedUrl}))
+   if(typeof oldPath==='string'&&oldPath&&oldPath!==path)await supabase.storage.from('instrument-thumbnails').remove([oldPath])
+   setThumbnailFeedback(prev=>({...prev,[video.id]:'Thumbnail berhasil diunggah dan tersimpan.'}))
+  }catch(error){
+   setThumbnailFeedback(prev=>({...prev,[video.id]:'Gagal upload thumbnail: '+(error instanceof Error?error.message:String(error))}))
+  }finally{
+   setThumbnailBusy(prev=>({...prev,[video.id]:false}))
+  }
+ }
  function changeDraft(id:string,key:keyof YouTubeDraft,value:string){
   setDrafts(prev=>({...prev,[id]:{...prev[id],[key]:value}}))
   setFeedback(prev=>({...prev,[id]:''}))
@@ -234,6 +299,16 @@ function ReadyVideosPage() {
     <label className="metadata-field">Hashtag<input style={inputStyle} value={d.hashtags} onChange={e=>changeDraft(v.id,'hashtags',e.target.value)}/></label>
     <label className="metadata-field">Playlist yang disarankan<input style={inputStyle} value={d.playlist} onChange={e=>changeDraft(v.id,'playlist',e.target.value)}/></label>
     <label className="metadata-field">Prompt thumbnail Google Flow<textarea style={textareaStyle} rows={5} value={d.thumbnail_prompt} onChange={e=>changeDraft(v.id,'thumbnail_prompt',e.target.value)}/></label>
+    <div className="thumbnail-manager">
+     <div className="thumbnail-manager-heading"><b>Thumbnail YouTube</b><span>JPG, PNG, atau WEBP · Maksimal 10 MB</span></div>
+     {thumbnailUrls[v.id]?<img className="thumbnail-preview" src={thumbnailUrls[v.id]} alt={'Thumbnail '+v.title}/>:<div className="thumbnail-empty"><ImagePlus size={25}/><span>Belum ada thumbnail yang diunggah</span></div>}
+     <label className={'thumbnail-upload-button'+(thumbnailBusy[v.id]?' disabled':'')}>
+      <ImagePlus size={16}/><span>{thumbnailBusy[v.id]?'Mengunggah thumbnail…':d.thumbnail_path?'Ganti Thumbnail':'Upload Thumbnail'}</span>
+      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(thumbnailBusy[v.id])} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadThumbnail(v,file);e.currentTarget.value=''}}/>
+     </label>
+     {d.thumbnail_filename&&<small className="thumbnail-filename">File: {d.thumbnail_filename}</small>}
+     {thumbnailFeedback[v.id]&&<p className={thumbnailFeedback[v.id].startsWith('Gagal')?'error':'success'}>{thumbnailFeedback[v.id]}</p>}
+    </div>
     <div className="metadata-settings-grid">
      <label className="metadata-field">Kategori<select style={inputStyle} value={d.category} onChange={e=>changeDraft(v.id,'category',e.target.value)}><option>Music</option><option>Entertainment</option><option>People & Blogs</option></select></label>
      <label className="metadata-field">Bahasa<select style={inputStyle} value={d.language} onChange={e=>changeDraft(v.id,'language',e.target.value)}><option>English</option><option>Indonesian</option></select></label>
