@@ -220,23 +220,6 @@ async function removeStorageProductionPrefix(c, bucket, prefix) {
   }
   return { count: paths.length };
 }
-async function deleteProductionArchiveRows(c, uid, productionId, videoId) {
-  const query = new URLSearchParams({
-    user_id: "eq." + uid,
-    or: "(production_id.eq." + productionId + ",youtube_video_id.eq." + videoId + ")"
-  });
-  const response = await fetch(c.url + "/rest/v1/youtube_archives?" + query, {
-    method: "DELETE",
-    headers: {
-      apikey: c.serviceKey,
-      authorization: "Bearer " + c.serviceKey,
-      Prefer: "return=representation"
-    }
-  });
-  if (!response.ok) throw new Error("Gagal menghapus catatan arsip YouTube (HTTP " + response.status + ").");
-  const rows = await response.json();
-  return Array.isArray(rows) ? rows.length : 0;
-}
 async function deleteProductionRow(c, uid, productionId) {
   const query = new URLSearchParams({ id: "eq." + productionId, user_id: "eq." + uid });
   const response = await fetch(c.url + "/rest/v1/productions?" + query, {
@@ -639,7 +622,6 @@ Bun.serve({
             storageResults[bucket] = await removeStorageProductionPrefix(c, bucket, prefix);
           }
   
-          const archiveRowsDeleted = await deleteProductionArchiveRows(c, uid, productionId, upload.video_id);
           const productionRowsDeleted = await deleteProductionRow(c, uid, productionId);
           const storageObjectsDeleted = Object.values(storageResults).reduce((sum, item) => sum + item.count, 0);
           console.log("Production cleanup completed", productionId, upload.video_id, "drive", driveFileAlreadyMissing ? "already_missing" : "deleted", "storage", storageObjectsDeleted);
@@ -651,9 +633,9 @@ Bun.serve({
             google_drive_file_deleted: !driveFileAlreadyMissing,
             google_drive_file_already_missing: driveFileAlreadyMissing,
             storage_objects_deleted: storageObjectsDeleted,
-            archive_rows_deleted: archiveRowsDeleted,
+            youtube_history_preserved: true,
             production_rows_deleted: productionRowsDeleted,
-            schedule_notes_deleted: "cascade"
+            schedule_notes_preserved: true
           });
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);

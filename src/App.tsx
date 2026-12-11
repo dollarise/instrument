@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, Archive, AudioLines, CalendarClock, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, ImagePlus, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
+import { Activity, AudioLines, CalendarClock, CheckCircle2, Clapperboard, CloudUpload, Film, FolderOpen, Gauge, Headphones, ImagePlus, LayoutDashboard, LogOut, Music2, RefreshCw, Settings, Sparkles, Youtube, FileAudio, FileVideo } from 'lucide-react'
 import type { User } from '@supabase/supabase-js'
 import { Upload } from 'tus-js-client'
 import { isSupabaseConfigured, supabase, supabaseUrl, supabasePublishableKey } from './lib/supabase'
 
-type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Catatan' | 'Channel YouTube' | 'Arsip' | 'Pengaturan'
+type Menu = 'Dashboard' | 'Produksi Musik' | 'Video Jadi' | 'Catatan' | 'Channel YouTube' | 'Pengaturan'
 type Production = { id:string; title:string; status:string; target_duration_hours:number; audio_path:string|null; background_video_path:string|null; created_at:string; error_message:string|null; render_progress:number; metadata:Record<string,any>|null }
 const menus: { name: Menu; icon: typeof LayoutDashboard }[] = [
   { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Produksi Musik', icon: AudioLines },
   { name: 'Video Jadi', icon: Film }, { name: 'Catatan', icon: CalendarClock }, { name: 'Channel YouTube', icon: Youtube },
-  { name: 'Arsip', icon: Archive }, { name: 'Pengaturan', icon: Settings },
+{ name: 'Pengaturan', icon: Settings },
 ]
 const audioTypes = ['audio/mpeg','audio/mp3','audio/wav','audio/x-wav','audio/mp4','audio/aac','audio/flac','audio/x-m4a']
 const videoTypes = ['video/mp4','video/quicktime','video/x-matroska','video/webm']
@@ -36,7 +36,7 @@ function App() {
   }
   if (!isSupabaseConfigured) return <SetupNotice />
   if (!user) return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Masuk ke ruang produksi</h1><p className="muted">Kelola produksi musik instrumental dan video YouTube Anda.</p><form onSubmit={signIn} className="login-form"><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="nama@email.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password akun"/></label>{authError && <p className="error">{authError}</p>}<button className="primary full" disabled={authBusy}>{authBusy ? 'Memeriksa…' : 'Masuk'}</button></form><p className="tiny">Akun dibuat dan dikelola melalui Supabase Auth. Pendaftaran publik tidak tersedia.</p></div></main>
-  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:active==='Catatan'?<ScheduleNotesPage user={user}/>:active==='Channel YouTube'?<YouTubeChannelPage user={user}/>:active==='Arsip'?<ArchivePage user={user}/>:<SectionPage name={active}/>}</div></main></div>
+  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><AudioLines size={23}/></div><div><b>Instrument</b><span>STUDIO</span></div></div><div className="workspace-label">WORKSPACE</div><nav>{menus.map(item=>{const Icon=item.icon;return <button key={item.name} className={active===item.name?'nav-item active':'nav-item'} onClick={()=>setActive(item.name)}><Icon size={18}/><span>{item.name}</span></button>})}</nav><div className="sidebar-bottom"><div className="storage-card"><div className="storage-icon"><Gauge size={17}/></div><b>Ruang produksi</b><p>Kelola audio, video, dan hasil render dalam satu tempat.</p><div className="storage-line"><span/></div><small>Storage terhubung melalui Supabase</small></div><div className="profile"><div className="avatar">{(user.email??'U').slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{user.email}</b><span>Workspace owner</span></div><button className="icon-button" title="Keluar" onClick={()=>supabase?.auth.signOut()}><LogOut size={17}/></button></div></div></aside><main className="main-area"><header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> Sistem siap</span><div className="avatar small">{(user.email??'U').slice(0,1).toUpperCase()}</div></div></header><div className="page-content">{active==='Dashboard'?<Dashboard onStart={()=>setActive('Produksi Musik')}/>:active==='Produksi Musik'?<ProductionPage user={user}/>:active==='Video Jadi'?<ReadyVideosPage/>:active==='Catatan'?<ScheduleNotesPage user={user}/>:active==='Channel YouTube'?<YouTubeChannelPage user={user}/>:<SectionPage name={active}/>}</div></main></div>
 }
 
 function Dashboard({onStart}:{onStart:()=>void}) {
@@ -562,50 +562,32 @@ function FilePicker({icon,title,hint,file,accept,onPick}:{icon:React.ReactNode;t
 }
 function formatBytes(n:number){if(n<1024*1024)return (n/1024).toFixed(0)+' KB';return (n/1024/1024/1024>=1?(n/1024/1024/1024).toFixed(2)+' GB':(n/1024/1024).toFixed(1)+' MB')}
 
-type YouTubeScheduleNote = { id:string; production_id:string; youtube_video_id:string; youtube_url:string; title:string; publish_at:string; timezone:string; privacy_status:string; created_at:string }
+type YouTubeScheduleNote = { id:string; production_id:string|null; youtube_video_id:string; youtube_url:string; title:string; publish_at:string; timezone:string; privacy_status:string; created_at:string }
+type YouTubeUploadNote = { id:string; production_id:string|null; youtube_video_id:string; youtube_url:string; title:string; uploaded_at:string; created_at:string }
+type UnifiedYouTubeNote = { id:string; youtube_video_id:string; youtube_url:string; title:string; uploaded_at:string|null; publish_at:string|null; privacy_status:string|null; kind:'uploaded'|'scheduled'|'uploaded_and_scheduled' }
 function ScheduleNotesPage({user}:{user:User}) {
- const [items,setItems]=useState<YouTubeScheduleNote[]>([])
+ const [items,setItems]=useState<UnifiedYouTubeNote[]>([])
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
-  const {data,error}=await supabase.from('youtube_schedule_notes').select('id,production_id,youtube_video_id,youtube_url,title,publish_at,timezone,privacy_status,created_at').eq('user_id',user.id).order('publish_at',{ascending:true})
-  if(error)setError('Gagal memuat catatan jadwal: '+error.message)
-  else setItems((data??[]) as YouTubeScheduleNote[])
+  const [uploads,schedules]=await Promise.all([
+   supabase.from('youtube_archives').select('id,production_id,youtube_video_id,youtube_url,title,uploaded_at,created_at').eq('user_id',user.id).order('uploaded_at',{ascending:false}),
+   supabase.from('youtube_schedule_notes').select('id,production_id,youtube_video_id,youtube_url,title,publish_at,timezone,privacy_status,created_at').eq('user_id',user.id).order('publish_at',{ascending:true})
+  ])
+  if(uploads.error||schedules.error){setError('Gagal memuat catatan YouTube: '+(uploads.error?.message||schedules.error?.message));setLoading(false);return}
+  const merged=new Map<string,UnifiedYouTubeNote>()
+  for(const row of (uploads.data??[]) as YouTubeUploadNote[]) merged.set(row.youtube_video_id,{id:'upload-'+row.id,youtube_video_id:row.youtube_video_id,youtube_url:row.youtube_url,title:row.title,uploaded_at:row.uploaded_at,publish_at:null,privacy_status:null,kind:'uploaded'})
+  for(const row of (schedules.data??[]) as YouTubeScheduleNote[]){
+   const existing=merged.get(row.youtube_video_id)
+   merged.set(row.youtube_video_id,{id:existing?.id??'schedule-'+row.id,youtube_video_id:row.youtube_video_id,youtube_url:row.youtube_url,title:row.title||existing?.title||'Video YouTube',uploaded_at:existing?.uploaded_at??null,publish_at:row.publish_at,privacy_status:row.privacy_status,kind:existing?'uploaded_and_scheduled':'scheduled'})
+  }
+  setItems(Array.from(merged.values()).sort((a,b)=>new Date(b.uploaded_at||b.publish_at||0).getTime()-new Date(a.uploaded_at||a.publish_at||0).getTime()))
   setLoading(false)
  },[user.id])
  useEffect(()=>{void load()},[load])
- return <><div className="eyebrow">YOUTUBE PUBLISHING CALENDAR</div><section className="section-page-title"><div><h1>Catatan Tayang</h1><p className="muted">Jadwal yang sudah dikonfirmasi YouTube, ditampilkan dalam waktu New York dan WIB.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section><section className="notice-panel"><div className="notice-icon"><CalendarClock size={19}/></div><div><b>Acuan waktu internasional: Eastern Time</b><p>Jam New York otomatis menyesuaikan EST/EDT. WIB menampilkan tanggal yang benar meskipun sudah berganti hari.</p></div><span className="pill">ET + WIB</span></section>{error&&<p className="error form-feedback">{error}</p>}{loading?<p className="muted">Memuat catatan tayang…</p>:items.length===0?<div className="empty-state"><CalendarClock size={26}/><b>Belum ada jadwal tayang</b><span>Catatan akan muncul setelah YouTube mengonfirmasi video terunggah dengan jadwal publikasi.</span></div>:<section className="schedule-notes-list"><div className="schedule-notes-header"><span>No.</span><span>Judul video</span><span>Waktu internasional · New York</span><span>Waktu Indonesia · WIB</span><span>Video</span></div>{items.map((item,index)=><article className="schedule-note-row" key={item.id}><span className="schedule-note-index">{index+1}</span><div className="schedule-note-title"><b>{item.title}</b><small>{item.youtube_video_id}</small><small className="schedule-status">Terjadwal di YouTube · {item.privacy_status.toUpperCase()} sampai waktu tayang</small></div><div className="schedule-note-time"><small>ET · America/New_York</small><b>{formatZoned(item.publish_at,'America/New_York')}</b></div><div className="schedule-note-time"><small>WIB · Asia/Jakarta</small><b>{formatZoned(item.publish_at,'Asia/Jakarta')}</b></div><a className="schedule-video-link" href={item.youtube_url} target="_blank" rel="noreferrer">Buka ↗</a></article>)}</section>}</>
-}
-type YouTubeArchive = { id:string; production_id:string|null; youtube_video_id:string; youtube_url:string; title:string; description:string; tags:string[]; uploaded_at:string; created_at:string }
-function ArchivePage({user}:{user:User}) {
- const [items,setItems]=useState<YouTubeArchive[]>([])
- const [loading,setLoading]=useState(true)
- const [error,setError]=useState('')
- const [search,setSearch]=useState('')
- const [refreshing,setRefreshing]=useState(false)
- const load=useCallback(async()=>{
-  if(!supabase)return
-  setLoading(true);setError('')
-  const {data,error}=await supabase.from('youtube_archives').select('id,production_id,youtube_video_id,youtube_url,title,description,tags,uploaded_at,created_at').eq('user_id',user.id).order('uploaded_at',{ascending:false})
-  if(error)setError('Gagal memuat arsip: '+error.message)
-  else setItems((data??[]) as YouTubeArchive[])
-  setLoading(false);setRefreshing(false)
- },[user.id])
- useEffect(()=>{void load()},[load])
- const filtered=items.filter(item=>(item.title+' '+item.youtube_video_id+' '+item.tags.join(' ')).toLowerCase().includes(search.toLowerCase()))
- const date=(value:string)=>new Date(value).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})
- return <><div className="eyebrow">YOUTUBE LIBRARY</div><section className="section-page-title"><div><h1>Arsip</h1><p className="muted">Riwayat publikasi YouTube yang tersimpan permanen di Supabase.</p></div><span className="page-icon"><Archive size={24}/></span></section>
- <section className="production-list">
-  <div className="list-heading"><div><h2>Video terarsip</h2><p className="muted">{items.length} video tersimpan · Arsip tidak menyimpan file MP4.</p></div><button className="icon-button refresh" title="Muat ulang arsip" disabled={refreshing} onClick={()=>{setRefreshing(true);void load()}}><RefreshCw size={17}/></button></div>
-  <input aria-label="Cari arsip" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari judul, ID video, atau tag…" style={{width:'100%',boxSizing:'border-box',padding:'12px 14px',marginBottom:16,border:'1px solid var(--border, #d9dce3)',borderRadius:10,background:'var(--surface, white)',color:'inherit',font:'inherit'}}/>
-  {error&&<p className="error">{error}</p>}
-  {loading?<p className="muted">Memuat arsip…</p>:filtered.length===0?<div className="empty-state"><Archive size={26}/><b>{items.length===0?'Belum ada video dalam arsip':'Tidak ada hasil pencarian'}</b><span>{items.length===0?'Video akan otomatis masuk ke sini setelah upload YouTube berhasil dan penyimpanan arsip selesai.':'Coba kata kunci lain.'}</span></div>:<div className="production-table">{filtered.map(item=><article key={item.id} className="production-row" style={{alignItems:'flex-start',gap:16,flexWrap:'wrap'}}>
-   <div className="row-file" style={{flex:'1 1 280px',alignItems:'flex-start'}}><div className="row-file-icon"><Youtube size={18}/></div><div style={{minWidth:0}}><b>{item.title}</b><span>Diunggah {date(item.uploaded_at)}</span><span>ID: {item.youtube_video_id}</span><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><a href={item.youtube_url} target="_blank" rel="noreferrer" className="primary" style={{display:'inline-flex',alignItems:'center',gap:6,textDecoration:'none'}}>Buka YouTube ↗</a></div></div></div>
-   <div style={{flex:'1 1 260px',minWidth:0}}><b style={{display:'block',marginBottom:6}}>Deskripsi</b><p className="muted" style={{whiteSpace:'pre-wrap',margin:'0 0 10px',maxHeight:110,overflow:'auto'}}>{item.description||'Tidak ada deskripsi tersimpan.'}</p><b style={{display:'block',marginBottom:6}}>Tag</b><p className="muted" style={{margin:0,overflowWrap:'anywhere'}}>{item.tags?.length?item.tags.join(' · '):'Tidak ada tag tersimpan.'}</p></div>
-  </article>)}</div>}
- </section></>
+ return <><div className="eyebrow">YOUTUBE PUBLISHING RECORDS</div><section className="section-page-title"><div><h1>Catatan YouTube</h1><p className="muted">Semua video yang berhasil diunggah dan jadwal tayang yang dikonfirmasi YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section><section className="notice-panel"><div className="notice-icon"><CalendarClock size={19}/></div><div><b>Waktu internasional dan Indonesia</b><p>Waktu New York (ET) otomatis menyesuaikan EST/EDT. Waktu Indonesia menggunakan WIB (Asia/Jakarta), termasuk jika tanggalnya berbeda.</p></div><span className="pill">ET + WIB</span></section>{error&&<p className="error form-feedback">{error}</p>}{loading?<p className="muted">Memuat catatan YouTube…</p>:items.length===0?<div className="empty-state"><CalendarClock size={26}/><b>Belum ada video tercatat</b><span>Catatan akan muncul otomatis setelah upload berhasil atau jadwal tayang dikonfirmasi YouTube.</span></div>:<section className="schedule-notes-list"><div className="schedule-notes-header"><span>No.</span><span>Judul video</span><span>Waktu internasional · New York</span><span>Waktu Indonesia · WIB</span><span>Video</span></div>{items.map((item,index)=>{const moment=item.publish_at||item.uploaded_at;return <article className="schedule-note-row" key={item.id}><span className="schedule-note-index">{index+1}</span><div className="schedule-note-title"><b>{item.title}</b><small>{item.youtube_video_id}</small><small className="schedule-status">{item.kind==='scheduled'?'Terjadwal di YouTube':item.kind==='uploaded_and_scheduled'?'Sudah diunggah · memiliki jadwal tayang':'Berhasil diunggah ke YouTube'}</small>{item.uploaded_at&&item.publish_at&&<small>Upload: {formatZoned(item.uploaded_at,'Asia/Jakarta')}</small>}</div><div className="schedule-note-time"><small>{item.publish_at?'Jadwal tayang · ET':'Waktu upload · ET'}</small><b>{formatZoned(moment,'America/New_York')}</b></div><div className="schedule-note-time"><small>{item.publish_at?'Jadwal tayang · WIB':'Waktu upload · WIB'}</small><b>{formatZoned(moment,'Asia/Jakarta')}</b></div><a className="schedule-video-link" href={item.youtube_url} target="_blank" rel="noreferrer">Buka ↗</a></article>})}</section>}</>
 }
 
 function SectionPage({name}:{name:Menu}) {
@@ -615,10 +597,10 @@ function SectionPage({name}:{name:Menu}) {
  'Video Jadi':{icon:Film,title:'Video Jadi',desc:'Video yang selesai dirender dan menunggu pemeriksaan metadata serta upload.',items:['Preview video','Edit judul, deskripsi, dan tag AI','Kirim ke channel YouTube']},
  Catatan:{icon:CalendarClock,title:'Catatan Tayang',desc:'Jadwal publikasi YouTube dalam waktu New York dan WIB.',items:['Tanggal dan jam ET','Tanggal dan jam WIB','URL video terjadwal']},
  'Channel YouTube':{icon:Youtube,title:'Channel YouTube',desc:'Hubungkan satu channel YouTube untuk publikasi.',items:['Satu channel aktif','OAuth 2.0','Status koneksi dan izin upload']},
- Arsip:{icon:Archive,title:'Arsip',desc:'Riwayat video yang sudah berhasil dikirim ke YouTube.',items:['Judul dan metadata','URL YouTube dan tanggal upload','Hapus satu arsip atau hapus banyak arsip']},
+
  Pengaturan:{icon:Settings,title:'Pengaturan',desc:'Konfigurasi akun, layanan AI, penyimpanan, dan worker render.',items:['Status Supabase','Konfigurasi AI metadata','Status mesin FFmpeg']}}
  const data=copy[name],Icon=data.icon
- return <><div className="eyebrow">INSTRUMENT STUDIO</div><div className="section-page-title"><div><h1>{data.title}</h1><p className="muted">{data.desc}</p></div><span className="page-icon"><Icon size={24}/></span></div><div className="placeholder-panel"><div className="placeholder-symbol"><Icon size={26}/></div><h2>{name==='Channel YouTube'?'Hubungkan channel Anda':name==='Arsip'?'Arsip publikasi':name==='Video Jadi'?'Belum ada video jadi':'Pengaturan workspace'}</h2><p>Modul ini akan diaktifkan setelah integrasi backend dan layanan terkait selesai.</p><ul>{data.items.map(x=><li key={x}>{x}</li>)}</ul><span className="pill">Tahap berikutnya</span></div></>
+ return <><div className="eyebrow">INSTRUMENT STUDIO</div><div className="section-page-title"><div><h1>{data.title}</h1><p className="muted">{data.desc}</p></div><span className="page-icon"><Icon size={24}/></span></div><div className="placeholder-panel"><div className="placeholder-symbol"><Icon size={26}/></div><h2>{name==='Channel YouTube'?'Hubungkan channel Anda':name==='Video Jadi'?'Belum ada video jadi':'Pengaturan workspace'}</h2><p>Modul ini akan diaktifkan setelah integrasi backend dan layanan terkait selesai.</p><ul>{data.items.map(x=><li key={x}>{x}</li>)}</ul><span className="pill">Tahap berikutnya</span></div></>
 }
 function SetupNotice(){return <main className="login-shell"><div className="login-card"><div className="brand-mark"><AudioLines size={27}/></div><div className="eyebrow">INSTRUMENT STUDIO</div><h1>Konfigurasi belum lengkap</h1><p className="muted">Tambahkan VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY pada environment Cloudflare Pages atau file .env.local untuk menjalankan login.</p></div></main>}
 export default App
