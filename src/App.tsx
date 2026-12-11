@@ -113,7 +113,40 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
-type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; filename:string }
+type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; publish_date_et:string; publish_time_et:string; publish_at:string|null; filename:string }
+function zonedParts(value:string,timeZone:string){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value))
+ return Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value])) as Record<string,string>
+}
+function isoToZonedInputs(value:string|null|undefined,timeZone='America/New_York'){
+ if(!value)return {date:'',time:'18:00'}
+ const p=zonedParts(value,timeZone)
+ return {date:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`}
+}
+function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New_York'){
+ if(!dateValue||!timeValue)return null
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue)
+ const clock=/^(\d{2}):(\d{2})$/.exec(timeValue)
+ if(!match||!clock)return null
+ const wanted={year:Number(match[1]),month:Number(match[2]),day:Number(match[3]),hour:Number(clock[1]),minute:Number(clock[2]),second:0}
+ if(wanted.month<1||wanted.month>12||wanted.day<1||wanted.day>31||wanted.hour>23||wanted.minute>59)return null
+ const target=Date.UTC(wanted.year,wanted.month-1,wanted.day,wanted.hour,wanted.minute)
+ let candidate=target
+ for(let i=0;i<5;i++){
+  const p=zonedParts(new Date(candidate).toISOString(),timeZone)
+  const represented=Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day),Number(p.hour),Number(p.minute),Number(p.second))
+  const delta=target-represented
+  candidate+=delta
+  if(delta===0)break
+ }
+ const p=zonedParts(new Date(candidate).toISOString(),timeZone)
+ if(Number(p.year)!==wanted.year||Number(p.month)!==wanted.month||Number(p.day)!==wanted.day||Number(p.hour)!==wanted.hour||Number(p.minute)!==wanted.minute)return null
+ return new Date(candidate).toISOString()
+}
+function formatZoned(value:string|null|undefined,timeZone:string){
+ if(!value)return 'Belum dipilih'
+ return new Intl.DateTimeFormat('id-ID',{timeZone,weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(new Date(value))
+}
 function defaultYouTubeDraft():YouTubeDraft {
  return {
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
@@ -145,6 +178,9 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   audience:'not_made_for_kids',
   visibility:'public',
   publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
+  publish_date_et:'',
+  publish_time_et:'18:00',
+  publish_at:null,
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
@@ -154,9 +190,13 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
  if(!saved||typeof saved!=='object')return base
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
  const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
+ const savedTime=isoToZonedInputs(typeof saved.publish_at==='string'?saved.publish_at:null)
  return {
   ...base,
   ...saved,
+  publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:savedTime.date,
+  publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||'18:00'),
+  publish_at:typeof saved.publish_at==='string'?saved.publish_at:null,
   thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility),
   tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
@@ -271,6 +311,10 @@ function ReadyVideosPage() {
    setYoutubeUploadFeedback(prev=>({...prev,[video.id]:currentUpload.status==='failed'?'Upload sebelumnya gagal. Hentikan dulu dan periksa penyebabnya sebelum mencoba lagi.':'Video ini sudah memiliki proses upload atau ID YouTube.'}))
    return
   }
+  const hasScheduleDate=Boolean(draft.publish_date_et)
+  const scheduledAt=hasScheduleDate?zonedInputToISO(draft.publish_date_et,draft.publish_time_et):null
+  if(hasScheduleDate&&!scheduledAt){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Tanggal/jam New York tidak valid atau berada pada jam perubahan daylight saving time. Pilih waktu lain.'}));return}
+  if(scheduledAt&&new Date(scheduledAt).getTime()<=Date.now()){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Jadwal tayang harus berada di masa depan menurut waktu New York.'}));return}
   if(!draft.thumbnail_path){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload thumbnail JPG/PNG terlebih dahulu agar thumbnail ikut dipasang otomatis.'}));return}
   const thumbnailExtension=draft.thumbnail_path.toLowerCase().split('.').pop()||''
   if(!['jpg','jpeg','png'].includes(thumbnailExtension)){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Ganti thumbnail menjadi JPG atau PNG agar bisa dipasang ke YouTube.'}));return}
@@ -342,18 +386,31 @@ function ReadyVideosPage() {
   }
  }
  function changeDraft(id:string,key:keyof YouTubeDraft,value:string){
-  setDrafts(prev=>({...prev,[id]:{...prev[id],[key]:value}}))
+  setDrafts(prev=>{
+   const current=prev[id]??defaultYouTubeDraft()
+   const next={...current,[key]:value}
+   if(key==='publish_date_et'||key==='publish_time_et'){
+    next.publish_at=zonedInputToISO(next.publish_date_et,next.publish_time_et)
+    next.publish_schedule=next.publish_at?'Scheduled for '+formatZoned(next.publish_at,'America/New_York')+' (ET)':'Belum dijadwalkan'
+   }
+   return {...prev,[id]:next}
+  })
   setFeedback(prev=>({...prev,[id]:''}))
  }
  async function saveDraft(video:ReadyVideo){
   if(!supabase)return
   const draft=drafts[video.id]
   if(!draft)return
+  const hasScheduleDate=Boolean(draft.publish_date_et)
+  const scheduledAt=hasScheduleDate?zonedInputToISO(draft.publish_date_et,draft.publish_time_et):null
+  if(hasScheduleDate&&!scheduledAt){setFeedback(prev=>({...prev,[video.id]:'Tanggal/jam New York tidak valid atau berada pada jam perubahan daylight saving time.'}));return}
+  if(scheduledAt&&new Date(scheduledAt).getTime()<=Date.now()){setFeedback(prev=>({...prev,[video.id]:'Jadwal tayang harus berada di masa depan menurut waktu New York.'}));return}
+  const savedDraft={...draft,publish_at:scheduledAt}
   setSaving(video.id);setFeedback(prev=>({...prev,[video.id]:''}))
   const nextMetadata={
    ...(video.metadata??{}),
    youtube_draft:{
-    ...draft,
+    ...savedDraft,
     tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
     saved_at:new Date().toISOString(),
     status:'draft'
@@ -403,7 +460,7 @@ function ReadyVideosPage() {
      <label className="metadata-field">Audiens<select style={inputStyle} value={d.audience} onChange={e=>changeDraft(v.id,'audience',e.target.value)}><option value="not_made_for_kids">Not made for kids</option><option value="made_for_kids">Made for kids</option></select></label>
      <label className="metadata-field">Visibilitas<select style={inputStyle} value={d.visibility} onChange={e=>changeDraft(v.id,'visibility',e.target.value)}><option value="private">Private (disarankan)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
     </div>
-    <label className="metadata-field">Jadwal publikasi<input style={inputStyle} value={d.publish_schedule} onChange={e=>changeDraft(v.id,'publish_schedule',e.target.value)}/></label>
+    <section className="publish-schedule-card"><div className="publish-schedule-title"><b>Jadwal tayang YouTube</b><span>Zona waktu acuan: Eastern Time · America/New_York</span></div><div className="metadata-settings-grid"><label className="metadata-field">Tanggal tayang (New York)<input style={inputStyle} type="date" value={d.publish_date_et} onChange={e=>changeDraft(v.id,'publish_date_et',e.target.value)}/></label><label className="metadata-field">Jam tayang (ET)<input style={inputStyle} type="time" value={d.publish_time_et} onChange={e=>changeDraft(v.id,'publish_time_et',e.target.value)}/></label></div><div className="publish-time-conversion"><div><small>WAKTU INTERNASIONAL · NEW YORK</small><b>{d.publish_at?formatZoned(d.publish_at,'America/New_York'):'Pilih tanggal dan jam tayang'}</b></div><div><small>WAKTU INDONESIA · WIB</small><b>{d.publish_at?formatZoned(d.publish_at,'Asia/Jakarta'):'Tanggal dan jam WIB akan dihitung otomatis'}</b></div></div>{d.publish_date_et&&!d.publish_at&&<small className="row-error">Waktu ini tidak valid pada zona New York. Periksa tanggal/jam, termasuk perubahan daylight saving time.</small>}{d.publish_at&&<small className="schedule-note">Video akan diunggah sebagai Private terjadwal dan otomatis tayang pada waktu di atas. Kosongkan tanggal jika ingin upload langsung.</small>}<div className="schedule-presets"><span>Slot rekomendasi:</span><button type="button" className="schedule-preset" onClick={()=>changeDraft(v.id,'publish_time_et','18:00')}>18.00 ET</button><button type="button" className="schedule-preset" onClick={()=>changeDraft(v.id,'publish_time_et','21:00')}>21.00 ET</button></div></section>
     <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
     <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Thumbnail akan dipasang otomatis setelah YouTube memberi ID video.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
     {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
