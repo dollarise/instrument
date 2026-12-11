@@ -256,10 +256,11 @@ async function uploadDriveVideoToYoutube(c, production, accessToken) {
   const status = { privacyStatus: privacy, selfDeclaredMadeForKids: draft.audience === "made_for_kids" };
   if (draft.publish_at) {
     const publishAt = new Date(draft.publish_at);
-    if (!Number.isNaN(publishAt.getTime()) && publishAt.getTime() > Date.now()) {
-      status.privacyStatus = "private";
-      status.publishAt = publishAt.toISOString();
+    if (Number.isNaN(publishAt.getTime()) || publishAt.getTime() <= Date.now()) {
+      throw new Error("Jadwal tayang harus berupa waktu masa depan yang valid. Upload dihentikan agar video tidak terbit langsung tanpa sengaja.");
     }
+    status.privacyStatus = "private";
+    status.publishAt = publishAt.toISOString();
   }
   const session = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
@@ -331,6 +332,7 @@ async function uploadDriveVideoToYoutube(c, production, accessToken) {
     videoId: String(videoResult.id),
     title: String(videoResult.snippet && videoResult.snippet.title || title),
     privacyStatus: String(videoResult.status && videoResult.status.privacyStatus || privacy),
+    publishAt: videoResult.status && videoResult.status.publishAt ? String(videoResult.status.publishAt) : null,
     fileSize: size
   };
 }
@@ -370,6 +372,7 @@ async function runYoutubeUpload(c, uid, productionId, production) {
       video_url: "https://www.youtube.com/watch?v=" + uploaded.videoId,
       title: uploaded.title,
       privacy_status: uploaded.privacyStatus,
+      scheduled_publish_at: uploaded.publishAt,
       file_size_bytes: uploaded.fileSize,
       uploaded_at: new Date().toISOString(),
       thumbnail_status: thumbnailStatus.status,
