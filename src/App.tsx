@@ -325,6 +325,7 @@ function ReadyVideosPage() {
     ...(video.metadata??{}),
     youtube_draft:{
      ...draft,
+     publish_at:scheduledAt,
      tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
      saved_at:new Date().toISOString(),
      status:'ready'
