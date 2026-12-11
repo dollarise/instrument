@@ -149,7 +149,7 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
  const saved=video.metadata?.youtube_draft
  if(!saved||typeof saved!=='object')return base
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
- const isLegacyPlainThumbnail=/no text,\\s*no letters,\\s*no logo,\\s*no watermark/i.test(savedThumbnail)
+ const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
  return {
   ...base,
   ...saved,
