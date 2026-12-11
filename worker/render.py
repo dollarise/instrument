@@ -31,7 +31,7 @@ def make_seamless_background(source_path, destination_path, source_duration):
         "-filter_complex", graph, "-map", "[outv]", "-an",
         "-c:v", "libx264", "-preset", os.getenv("FFMPEG_PRESET", "veryfast"),
         "-crf", os.getenv("FFMPEG_CRF", "23"), "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", str(destination_path),
+        "-movflags", "+faststart", "-threads", "2", "-filter_complex_threads", "1", str(destination_path),
     ]
     with log_path.open("w+", encoding="utf-8") as log_file:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log_file, text=True)
