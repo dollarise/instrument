@@ -15,6 +15,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+      - run: node --check youtube-oauth/index.js
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
