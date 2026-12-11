@@ -387,7 +387,7 @@ function ReadyVideosPage() {
    setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Penghapusan ditolak: status upload YouTube belum terkonfirmasi.'}))
    return
   }
-  const confirmed=window.confirm('HAPUS SEMUA DATA PRODUKSI INI?\\n\\nFile MP4 Google Drive, audio, video latar, thumbnail, metadata produksi, arsip, dan catatan jadwal akan dihapus permanen.\\n\\nVideo YouTube '+upload.video_id+' TIDAK akan dihapus dan tetap ada di channel.\\n\\nLanjutkan?')
+  const confirmed=window.confirm('HAPUS SEMUA DATA PRODUKSI INI?\n\nFile MP4 Google Drive, audio, video latar, thumbnail, metadata produksi, arsip, dan catatan jadwal akan dihapus permanen.\n\nVideo YouTube '+upload.video_id+' TIDAK akan dihapus dan tetap ada di channel.\n\nLanjutkan?')
   if(!confirmed)return
   setDeleteBusy(prev=>({...prev,[video.id]:true}))
   setDeleteNotice('')
