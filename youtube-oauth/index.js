@@ -604,56 +604,62 @@ Bun.serve({
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productionId)) {
           return json({ error: "ID produksi tidak valid." }, 400);
         }
-        const production = await readProductionForDeletion(c, uid, productionId);
-        const upload = production.metadata && production.metadata.youtube_upload;
-        if (!upload || upload.status !== "uploaded" || typeof upload.video_id !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(upload.video_id)) {
-          return json({ error: "Penghapusan hanya tersedia setelah YouTube mengonfirmasi upload berhasil dengan ID video yang valid. Video YouTube tidak akan dihapus oleh fitur ini." }, 409);
+        try {
+          const production = await readProductionForDeletion(c, uid, productionId);
+          const upload = production.metadata && production.metadata.youtube_upload;
+          if (!upload || upload.status !== "uploaded" || typeof upload.video_id !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(upload.video_id)) {
+            return json({ error: "Penghapusan hanya tersedia setelah YouTube mengonfirmasi upload berhasil dengan ID video yang valid. Video YouTube tidak akan dihapus oleh fitur ini." }, 409);
+          }
+          if (!production.drive_file_id) {
+            return json({ error: "ID file Google Drive tidak ditemukan. Penghapusan dihentikan agar data tidak terhapus sebagian." }, 409);
+          }
+  
+          const driveClientId = env("DRIVE_GOOGLE_OAUTH_CLIENT_ID");
+          const driveClientSecret = env("DRIVE_GOOGLE_OAUTH_CLIENT_SECRET");
+          const driveRefresh = env("DRIVE_GOOGLE_OAUTH_REFRESH_TOKEN");
+          if (!driveClientId || !driveClientSecret || !driveRefresh) {
+            return json({ error: "Kredensial Google Drive tidak tersedia. Tidak ada data yang dihapus." }, 503);
+          }
+          const driveAccess = await refreshGoogleAccessToken(driveClientId, driveClientSecret, driveRefresh);
+          const driveDelete = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(production.drive_file_id), {
+            method: "DELETE",
+            headers: { authorization: "Bearer " + driveAccess }
+          });
+          let driveFileAlreadyMissing = false;
+          if (driveDelete.status === 404) {
+            driveFileAlreadyMissing = true;
+          } else if (!driveDelete.ok) {
+            const detail = (await driveDelete.text()).slice(0, 500);
+            throw new Error("Google Drive menolak penghapusan file (HTTP " + driveDelete.status + "): " + detail);
+          }
+  
+          const prefix = uid + "/" + productionId;
+          const storageResults = {};
+          for (const bucket of ["instrument-audio", "instrument-background", "instrument-thumbnails"]) {
+            storageResults[bucket] = await removeStorageProductionPrefix(c, bucket, prefix);
+          }
+  
+          const archiveRowsDeleted = await deleteProductionArchiveRows(c, uid, productionId, upload.video_id);
+          const productionRowsDeleted = await deleteProductionRow(c, uid, productionId);
+          const storageObjectsDeleted = Object.values(storageResults).reduce((sum, item) => sum + item.count, 0);
+          console.log("Production cleanup completed", productionId, upload.video_id, "drive", driveFileAlreadyMissing ? "already_missing" : "deleted", "storage", storageObjectsDeleted);
+          return json({
+            status: "deleted",
+            production_id: productionId,
+            youtube_video_id: upload.video_id,
+            youtube_video_preserved: true,
+            google_drive_file_deleted: !driveFileAlreadyMissing,
+            google_drive_file_already_missing: driveFileAlreadyMissing,
+            storage_objects_deleted: storageObjectsDeleted,
+            archive_rows_deleted: archiveRowsDeleted,
+            production_rows_deleted: productionRowsDeleted,
+            schedule_notes_deleted: "cascade"
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.error("Production cleanup failed", productionId, detail);
+          return json({ error: "Penghapusan terhenti: " + detail + ". Jika file Google Drive sudah terhapus, tombol dapat dicoba lagi untuk melanjutkan pembersihan." }, 500);
         }
-        if (!production.drive_file_id) {
-          return json({ error: "ID file Google Drive tidak ditemukan. Penghapusan dihentikan agar data tidak terhapus sebagian." }, 409);
-        }
-
-        const driveClientId = env("DRIVE_GOOGLE_OAUTH_CLIENT_ID");
-        const driveClientSecret = env("DRIVE_GOOGLE_OAUTH_CLIENT_SECRET");
-        const driveRefresh = env("DRIVE_GOOGLE_OAUTH_REFRESH_TOKEN");
-        if (!driveClientId || !driveClientSecret || !driveRefresh) {
-          return json({ error: "Kredensial Google Drive tidak tersedia. Tidak ada data yang dihapus." }, 503);
-        }
-        const driveAccess = await refreshGoogleAccessToken(driveClientId, driveClientSecret, driveRefresh);
-        const driveDelete = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(production.drive_file_id), {
-          method: "DELETE",
-          headers: { authorization: "Bearer " + driveAccess }
-        });
-        let driveFileAlreadyMissing = false;
-        if (driveDelete.status === 404) {
-          driveFileAlreadyMissing = true;
-        } else if (!driveDelete.ok) {
-          const detail = (await driveDelete.text()).slice(0, 500);
-          throw new Error("Google Drive menolak penghapusan file (HTTP " + driveDelete.status + "): " + detail);
-        }
-
-        const prefix = uid + "/" + productionId;
-        const storageResults = {};
-        for (const bucket of ["instrument-audio", "instrument-background", "instrument-thumbnails"]) {
-          storageResults[bucket] = await removeStorageProductionPrefix(c, bucket, prefix);
-        }
-
-        const archiveRowsDeleted = await deleteProductionArchiveRows(c, uid, productionId, upload.video_id);
-        const productionRowsDeleted = await deleteProductionRow(c, uid, productionId);
-        const storageObjectsDeleted = Object.values(storageResults).reduce((sum, item) => sum + item.count, 0);
-        console.log("Production cleanup completed", productionId, upload.video_id, "drive", driveFileAlreadyMissing ? "already_missing" : "deleted", "storage", storageObjectsDeleted);
-        return json({
-          status: "deleted",
-          production_id: productionId,
-          youtube_video_id: upload.video_id,
-          youtube_video_preserved: true,
-          google_drive_file_deleted: !driveFileAlreadyMissing,
-          google_drive_file_already_missing: driveFileAlreadyMissing,
-          storage_objects_deleted: storageObjectsDeleted,
-          archive_rows_deleted: archiveRowsDeleted,
-          production_rows_deleted: productionRowsDeleted,
-          schedule_notes_deleted: "cascade"
-        });
       }
 
       if (url.pathname === "/youtube/upload/status" && req.method === "GET") {
