@@ -162,6 +162,95 @@ async function saveProductionMetadata(c, uid, productionId, metadata) {
   const rows = await response.json();
   if (!rows.length) throw new Error("Status publikasi tidak tersimpan pada baris produksi.");
 }
+
+async function readProductionForDeletion(c, uid, productionId) {
+  const query = new URLSearchParams({
+    select: "id,user_id,title,status,drive_file_id,audio_path,background_video_path,rendered_video_path,metadata",
+    id: "eq." + productionId,
+    user_id: "eq." + uid,
+    limit: "1"
+  });
+  const response = await fetch(c.url + "/rest/v1/productions?" + query, {
+    headers: { apikey: c.serviceKey, authorization: "Bearer " + c.serviceKey }
+  });
+  if (!response.ok) throw new Error("Gagal membaca data produksi sebelum penghapusan (HTTP " + response.status + ").");
+  const rows = await response.json();
+  if (!rows[0]) throw new Error("Data produksi tidak ditemukan atau bukan milik akun ini.");
+  return rows[0];
+}
+async function removeStorageProductionPrefix(c, bucket, prefix) {
+  const paths = [];
+  async function collect(currentPrefix, depth) {
+    if (depth > 8) throw new Error("Struktur folder Storage terlalu dalam untuk dibersihkan dengan aman.");
+    let offset = 0;
+    while (true) {
+      const response = await fetch(c.url + "/storage/v1/object/list/" + encodeURIComponent(bucket), {
+        method: "POST",
+        headers: {
+          apikey: c.serviceKey,
+          authorization: "Bearer " + c.serviceKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ prefix: currentPrefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } })
+      });
+      if (!response.ok) throw new Error("Gagal membaca daftar file Storage " + bucket + " (HTTP " + response.status + ").");
+      const items = await response.json();
+      if (!Array.isArray(items)) throw new Error("Respons daftar file Storage " + bucket + " tidak valid.");
+      for (const item of items) {
+        if (!item || typeof item.name !== "string" || !item.name) continue;
+        if (!item.id) await collect(currentPrefix + "/" + item.name, depth + 1);
+        else paths.push(currentPrefix + "/" + item.name);
+      }
+      if (items.length < 1000) break;
+      offset += items.length;
+    }
+  }
+  await collect(prefix, 0);
+  for (let index = 0; index < paths.length; index += 100) {
+    const response = await fetch(c.url + "/storage/v1/object/" + encodeURIComponent(bucket), {
+      method: "DELETE",
+      headers: {
+        apikey: c.serviceKey,
+        authorization: "Bearer " + c.serviceKey,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ prefixes: paths.slice(index, index + 100) })
+    });
+    if (!response.ok) throw new Error("Gagal menghapus aset Storage " + bucket + " (HTTP " + response.status + ").");
+  }
+  return { count: paths.length };
+}
+async function deleteProductionArchiveRows(c, uid, productionId, videoId) {
+  const query = new URLSearchParams({
+    user_id: "eq." + uid,
+    or: "(production_id.eq." + productionId + ",youtube_video_id.eq." + videoId + ")"
+  });
+  const response = await fetch(c.url + "/rest/v1/youtube_archives?" + query, {
+    method: "DELETE",
+    headers: {
+      apikey: c.serviceKey,
+      authorization: "Bearer " + c.serviceKey,
+      Prefer: "return=representation"
+    }
+  });
+  if (!response.ok) throw new Error("Gagal menghapus catatan arsip YouTube (HTTP " + response.status + ").");
+  const rows = await response.json();
+  return Array.isArray(rows) ? rows.length : 0;
+}
+async function deleteProductionRow(c, uid, productionId) {
+  const query = new URLSearchParams({ id: "eq." + productionId, user_id: "eq." + uid });
+  const response = await fetch(c.url + "/rest/v1/productions?" + query, {
+    method: "DELETE",
+    headers: {
+      apikey: c.serviceKey,
+      authorization: "Bearer " + c.serviceKey,
+      Prefer: "return=representation"
+    }
+  });
+  if (!response.ok) throw new Error("Gagal menghapus baris produksi Supabase (HTTP " + response.status + ").");
+  const rows = await response.json();
+  return Array.isArray(rows) ? rows.length : 0;
+}
 async function getYoutubeAccessForUser(c, uid) {
   const query = new URLSearchParams({
     select: "channel_id,encrypted_refresh_token,token_iv,granted_scopes",
@@ -504,6 +593,73 @@ Bun.serve({
           production_id: productionId,
           message: "Upload dimulai di server. Jangan mengirim video ini lagi selama status masih berjalan."
         }, 202);
+      }
+
+
+      if (url.pathname === "/youtube/production/delete" && req.method === "POST") {
+        const uid = await authenticate(req, c);
+        if (!uid) return json({ error: "Sesi Instrument Studio tidak valid. Silakan masuk kembali." }, 401);
+        const body = await req.json();
+        const productionId = String(body.production_id || "");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(productionId)) {
+          return json({ error: "ID produksi tidak valid." }, 400);
+        }
+        try {
+          const production = await readProductionForDeletion(c, uid, productionId);
+          const upload = production.metadata && production.metadata.youtube_upload;
+          if (!upload || upload.status !== "uploaded" || typeof upload.video_id !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(upload.video_id)) {
+            return json({ error: "Penghapusan hanya tersedia setelah YouTube mengonfirmasi upload berhasil dengan ID video yang valid. Video YouTube tidak akan dihapus oleh fitur ini." }, 409);
+          }
+          if (!production.drive_file_id) {
+            return json({ error: "ID file Google Drive tidak ditemukan. Penghapusan dihentikan agar data tidak terhapus sebagian." }, 409);
+          }
+  
+          const driveClientId = env("DRIVE_GOOGLE_OAUTH_CLIENT_ID");
+          const driveClientSecret = env("DRIVE_GOOGLE_OAUTH_CLIENT_SECRET");
+          const driveRefresh = env("DRIVE_GOOGLE_OAUTH_REFRESH_TOKEN");
+          if (!driveClientId || !driveClientSecret || !driveRefresh) {
+            return json({ error: "Kredensial Google Drive tidak tersedia. Tidak ada data yang dihapus." }, 503);
+          }
+          const driveAccess = await refreshGoogleAccessToken(driveClientId, driveClientSecret, driveRefresh);
+          const driveDelete = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(production.drive_file_id), {
+            method: "DELETE",
+            headers: { authorization: "Bearer " + driveAccess }
+          });
+          let driveFileAlreadyMissing = false;
+          if (driveDelete.status === 404) {
+            driveFileAlreadyMissing = true;
+          } else if (!driveDelete.ok) {
+            const detail = (await driveDelete.text()).slice(0, 500);
+            throw new Error("Google Drive menolak penghapusan file (HTTP " + driveDelete.status + "): " + detail);
+          }
+  
+          const prefix = uid + "/" + productionId;
+          const storageResults = {};
+          for (const bucket of ["instrument-audio", "instrument-background", "instrument-thumbnails"]) {
+            storageResults[bucket] = await removeStorageProductionPrefix(c, bucket, prefix);
+          }
+  
+          const archiveRowsDeleted = await deleteProductionArchiveRows(c, uid, productionId, upload.video_id);
+          const productionRowsDeleted = await deleteProductionRow(c, uid, productionId);
+          const storageObjectsDeleted = Object.values(storageResults).reduce((sum, item) => sum + item.count, 0);
+          console.log("Production cleanup completed", productionId, upload.video_id, "drive", driveFileAlreadyMissing ? "already_missing" : "deleted", "storage", storageObjectsDeleted);
+          return json({
+            status: "deleted",
+            production_id: productionId,
+            youtube_video_id: upload.video_id,
+            youtube_video_preserved: true,
+            google_drive_file_deleted: !driveFileAlreadyMissing,
+            google_drive_file_already_missing: driveFileAlreadyMissing,
+            storage_objects_deleted: storageObjectsDeleted,
+            archive_rows_deleted: archiveRowsDeleted,
+            production_rows_deleted: productionRowsDeleted,
+            schedule_notes_deleted: "cascade"
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.error("Production cleanup failed", productionId, detail);
+          return json({ error: "Penghapusan terhenti: " + detail + ". Jika file Google Drive sudah terhapus, tombol dapat dicoba lagi untuk melanjutkan pembersihan." }, 500);
+        }
       }
 
       if (url.pathname === "/youtube/upload/status" && req.method === "GET") {
