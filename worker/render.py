@@ -121,7 +121,7 @@ def render(audio_paths, background_path, output_path, target_hours, progress_cal
     cmd=["ffmpeg","-hide_banner","-y"]
     for p in looped_audio: cmd += ["-stream_loop","-1","-i",str(p)]
     if rain_path: cmd += ["-stream_loop","-1","-i",str(rain_path)]
-    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-filter_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","1","-x264-params","rc-lookahead=10:sync-lookahead=0:bframes=2:ref=1",str(output_path)]
+    cmd += ["-stream_loop","-1","-i",str(seamless_background),"-filter_complex_script",str(script),"-filter_complex_threads","1","-filter_threads","1","-map","[vout]","-map","[aout]","-t",str(target),"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","ultrafast"),"-tune","zerolatency","-crf",os.getenv("FFMPEG_CRF","23"),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-progress","pipe:1","-nostats","-threads","1","-x264-params","rc-lookahead=0:sync-lookahead=0:bframes=0:ref=1:scenecut=0",str(output_path)]
     with log.open("w+",encoding="utf-8") as lf:
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=lf,text=True,bufsize=1); last=-1
         try:
