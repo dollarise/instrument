@@ -1,0 +1,8 @@
+{
+  "name": "stillora-youtube-oauth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run index.js"
+  }
+}

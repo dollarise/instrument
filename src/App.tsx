@@ -169,6 +169,9 @@ function ReadyVideosPage() {
  const [thumbnailUrls,setThumbnailUrls]=useState<Record<string,string>>({})
  const [thumbnailBusy,setThumbnailBusy]=useState<Record<string,boolean>>({})
  const [thumbnailFeedback,setThumbnailFeedback]=useState<Record<string,string>>({})
+ const [youtubeUploadBusy,setYoutubeUploadBusy]=useState<Record<string,boolean>>({})
+ const [youtubeUploadFeedback,setYoutubeUploadFeedback]=useState<Record<string,string>>({})
+ const [thumbnailApplyBusy,setThumbnailApplyBusy]=useState<Record<string,boolean>>({})
  const load=useCallback(async()=>{
   if(!supabase)return
   setLoading(true);setError('')
@@ -212,9 +215,9 @@ function ReadyVideosPage() {
  },[videos])
  async function uploadThumbnail(video:ReadyVideo,file:File){
   if(!supabase)return
-  const allowedTypes=['image/jpeg','image/png','image/webp']
+  const allowedTypes=['image/jpeg','image/png']
   if(!allowedTypes.includes(file.type)){
-   setThumbnailFeedback(prev=>({...prev,[video.id]:'Format harus JPG, PNG, atau WEBP.'}))
+   setThumbnailFeedback(prev=>({...prev,[video.id]:'Format thumbnail YouTube harus JPG atau PNG.'}))
    return
   }
   if(file.size>10*1024*1024){
@@ -226,7 +229,7 @@ function ReadyVideosPage() {
   try{
    const {data:userData,error:userError}=await supabase.auth.getUser()
    if(userError||!userData.user)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
-   const extension=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg'
+   const extension=file.type==='image/png'?'png':'jpg'
    const path=userData.user.id+'/'+video.id+'/thumbnail.'+extension
    const {error:uploadError}=await supabase.storage.from('instrument-thumbnails').upload(path,file,{contentType:file.type,cacheControl:'3600',upsert:true})
    if(uploadError)throw uploadError
@@ -255,6 +258,84 @@ function ReadyVideosPage() {
    setThumbnailFeedback(prev=>({...prev,[video.id]:'Gagal upload thumbnail: '+(error instanceof Error?error.message:String(error))}))
   }finally{
    setThumbnailBusy(prev=>({...prev,[video.id]:false}))
+  }
+ }
+ async function uploadToYouTube(video:ReadyVideo){
+  if(!supabase)return
+  const draft=drafts[video.id]??draftFromVideo(video)
+  const currentUpload=video.metadata?.youtube_upload
+  if(currentUpload?.status==='uploading'||currentUpload?.status==='uploaded'||currentUpload?.status==='failed'){
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:currentUpload.status==='failed'?'Upload sebelumnya gagal. Hentikan dulu dan periksa penyebabnya sebelum mencoba lagi.':'Video ini sudah memiliki proses upload atau ID YouTube.'}))
+   return
+  }
+  if(!draft.thumbnail_path){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload thumbnail JPG/PNG terlebih dahulu agar thumbnail ikut dipasang otomatis.'}));return}
+  const thumbnailExtension=draft.thumbnail_path.toLowerCase().split('.').pop()||''
+  if(!['jpg','jpeg','png'].includes(thumbnailExtension)){setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Ganti thumbnail menjadi JPG atau PNG agar bisa dipasang ke YouTube.'}));return}
+  setYoutubeUploadBusy(prev=>({...prev,[video.id]:true}))
+  setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Menyimpan metadata dan memulai upload ke YouTube…'}))
+  try{
+   const nextMetadata={
+    ...(video.metadata??{}),
+    youtube_draft:{
+     ...draft,
+     tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
+     saved_at:new Date().toISOString(),
+     status:'ready'
+    }
+   }
+   const {error:saveError}=await supabase.from('productions').update({metadata:nextMetadata}).eq('id',video.id).select('id').single()
+   if(saveError)throw new Error('Metadata belum tersimpan: '+saveError.message)
+   const {data:sessionData,error:sessionError}=await supabase.auth.getSession()
+   const accessToken=sessionData.session?.access_token
+   if(sessionError||!accessToken)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/upload',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({production_id:video.id})})
+   const body=await response.json().catch(()=>({}))
+   if(!response.ok&&response.status!==202)throw new Error(body.error||'Layanan upload YouTube menolak permintaan.')
+   video.metadata=nextMetadata
+   setVideos(prev=>prev.map(item=>item.id===video.id?{...item,metadata:nextMetadata}:item))
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload sedang berjalan di server. Jangan mulai upload kedua…'}))
+   for(let attempt=0;attempt<1080;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,10000))
+    const statusResponse=await fetch(YOUTUBE_OAUTH_API+'/youtube/upload/status?production_id='+encodeURIComponent(video.id),{headers:{Authorization:'Bearer '+accessToken}})
+    const statusBody=await statusResponse.json().catch(()=>({}))
+    if(!statusResponse.ok)throw new Error(statusBody.error||'Gagal memeriksa status upload.')
+    const upload=statusBody.youtube_upload??{}
+    if(upload.status==='uploaded'){
+     const savedMetadata={...nextMetadata,youtube_upload:upload}
+     setVideos(prev=>prev.map(item=>item.id===video.id?{...item,metadata:savedMetadata}:item))
+     setYoutubeUploadFeedback(prev=>({...prev,[video.id]:upload.thumbnail_status==='applied'?'Video berhasil diunggah dan thumbnail berhasil dipasang di YouTube.':upload.thumbnail_status==='failed'?'Video berhasil diunggah, tetapi thumbnail gagal dipasang: '+(upload.thumbnail_error||'Periksa dan pasang ulang thumbnail.'):'Video berhasil diunggah. Belum ada thumbnail yang dipasang.'}))
+     break
+    }
+    if(upload.status==='failed'){
+     setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload gagal dan dihentikan. Penyebab: '+(upload.error||'Tidak ada rincian error. Jangan ulangi sebelum diperiksa.')}))
+     break
+    }
+    if(attempt===1079)setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Upload masih berjalan di server. Muat ulang halaman untuk memeriksa statusnya; jangan mulai upload kedua.'}))
+   }
+  }catch(error){
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Gagal memulai/memeriksa upload: '+(error instanceof Error?error.message:String(error))}))
+  }finally{
+   setYoutubeUploadBusy(prev=>({...prev,[video.id]:false}))
+  }
+ }
+ async function reapplyYoutubeThumbnail(video:ReadyVideo){
+  if(!supabase)return
+  setThumbnailApplyBusy(prev=>({...prev,[video.id]:true}))
+  setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Memasang thumbnail ke video YouTube…'}))
+  try{
+   const {data,error}=await supabase.auth.getSession()
+   const token=data.session?.access_token
+   if(error||!token)throw new Error('Sesi login tidak tersedia.')
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/thumbnail/set',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({production_id:video.id})})
+   const body=await response.json().catch(()=>({}))
+   if(!response.ok)throw new Error(body.error||'YouTube gagal memasang thumbnail.')
+   const nextMetadata={...(video.metadata??{}),youtube_upload:{...(video.metadata?.youtube_upload??{}),thumbnail_status:'applied',thumbnail_error:null,thumbnail_applied_at:new Date().toISOString()}}
+   setVideos(prev=>prev.map(item=>item.id===video.id?{...item,metadata:nextMetadata}:item))
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Thumbnail berhasil dipasang ke video YouTube.'}))
+  }catch(error){
+   setYoutubeUploadFeedback(prev=>({...prev,[video.id]:'Gagal memasang thumbnail: '+(error instanceof Error?error.message:String(error))}))
+  }finally{
+   setThumbnailApplyBusy(prev=>({...prev,[video.id]:false}))
   }
  }
  function changeDraft(id:string,key:keyof YouTubeDraft,value:string){
@@ -288,6 +369,8 @@ function ReadyVideosPage() {
  return <><div className="eyebrow">RENDER OUTPUT</div><section className="section-page-title"><div><h1>Video Jadi</h1><p className="muted">Pratinjau hasil render dan lengkapi paket metadata sebelum publikasi YouTube.</p></div><button className="icon-button refresh" onClick={()=>void load()} title="Muat ulang"><RefreshCw size={17}/></button></section>{error&&<p className="error">{error}</p>}{loading?<p className="muted">Memuat video…</p>:videos.length===0?<div className="placeholder-panel"><div className="placeholder-symbol"><Film size={26}/></div><h2>Belum ada video jadi</h2><p>Video yang berhasil dirender dan disimpan secara privat ke Google Drive akan muncul di halaman ini.</p><span className="pill">Menunggu hasil render</span></div>:<div className="ready-video-grid">{videos.map(v=>{
   const d=drafts[v.id]??defaultYouTubeDraft()
   const isTest=Boolean(v.metadata?.test_duration_minutes)
+  const thumbnailExtension=d.thumbnail_path.toLowerCase().split('.').pop()||''
+  const thumbnailCompatible=['jpg','jpeg','png'].includes(thumbnailExtension)
   return <article className="ready-video-card ready-video-card-expanded" key={v.id}>
    {urls[v.id]?<video controls preload="metadata" src={urls[v.id]}/>:<div className="video-loading">Mempersiapkan pratinjau…</div>}
    <div className="ready-video-copy"><b>{v.title}</b><span>{Math.round((v.output_duration_seconds??v.target_duration_hours*3600)/60)} menit · {new Date(v.created_at).toLocaleString('id-ID')}</span>
@@ -302,11 +385,11 @@ function ReadyVideosPage() {
     <label className="metadata-field">Playlist yang disarankan<input style={inputStyle} value={d.playlist} onChange={e=>changeDraft(v.id,'playlist',e.target.value)}/></label>
     <label className="metadata-field">Prompt thumbnail Google Flow<textarea style={textareaStyle} rows={5} value={d.thumbnail_prompt} onChange={e=>changeDraft(v.id,'thumbnail_prompt',e.target.value)}/></label>
     <div className="thumbnail-manager">
-     <div className="thumbnail-manager-heading"><b>Thumbnail YouTube</b><span>JPG, PNG, atau WEBP · Maksimal 10 MB</span></div>
+     <div className="thumbnail-manager-heading"><b>Thumbnail YouTube</b><span>JPG atau PNG · Maksimal 10 MB</span></div>
      {thumbnailUrls[v.id]?<img className="thumbnail-preview" src={thumbnailUrls[v.id]} alt={'Thumbnail '+v.title}/>:<div className="thumbnail-empty"><ImagePlus size={25}/><span>Belum ada thumbnail yang diunggah</span></div>}
      <label className={'thumbnail-upload-button'+(thumbnailBusy[v.id]?' disabled':'')}>
       <ImagePlus size={16}/><span>{thumbnailBusy[v.id]?'Mengunggah thumbnail…':d.thumbnail_path?'Ganti Thumbnail':'Upload Thumbnail'}</span>
-      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(thumbnailBusy[v.id])} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadThumbnail(v,file);e.currentTarget.value=''}}/>
+      <input type="file" accept="image/jpeg,image/png" disabled={Boolean(thumbnailBusy[v.id])} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadThumbnail(v,file);e.currentTarget.value=''}}/>
      </label>
      {d.thumbnail_filename&&<small className="thumbnail-filename">File: {d.thumbnail_filename}</small>}
      {thumbnailFeedback[v.id]&&<p className={thumbnailFeedback[v.id].startsWith('Gagal')?'error':'success'}>{thumbnailFeedback[v.id]}</p>}
@@ -319,8 +402,10 @@ function ReadyVideosPage() {
     </div>
     <label className="metadata-field">Jadwal publikasi<input style={inputStyle} value={d.publish_schedule} onChange={e=>changeDraft(v.id,'publish_schedule',e.target.value)}/></label>
     <label className="metadata-field">Nama file YouTube<input style={inputStyle} value={d.filename} onChange={e=>changeDraft(v.id,'filename',e.target.value)}/></label>
-    <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Upload otomatis tetap nonaktif sampai pengujian selesai.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
+    <div className="metadata-footer"><span>Metadata tersimpan di Supabase. Thumbnail akan dipasang otomatis setelah YouTube memberi ID video.</span><button className="primary" disabled={saving===v.id} onClick={()=>void saveDraft(v)}>{saving===v.id?'Menyimpan…':'Simpan metadata'}</button></div>
     {feedback[v.id]&&<p className={feedback[v.id].startsWith('Gagal')?'error':'success'}>{feedback[v.id]}</p>}
+    {v.metadata?.youtube_upload?.status==='uploaded'?<div className="youtube-upload-panel"><p className="success">Video sudah diunggah ke YouTube.</p><a href={v.metadata.youtube_upload.video_url||('https://www.youtube.com/watch?v='+v.metadata.youtube_upload.video_id)} target="_blank" rel="noreferrer">Buka video YouTube ↗</a>{v.metadata.youtube_upload.thumbnail_status==='failed'&&<button className="primary" disabled={Boolean(thumbnailApplyBusy[v.id])} onClick={()=>void reapplyYoutubeThumbnail(v)}>{thumbnailApplyBusy[v.id]?'Memasang thumbnail…':'Pasang ulang thumbnail'}</button>}</div>:v.metadata?.youtube_upload?.status==='uploading'?<div className="youtube-upload-panel"><span className="pill">Upload sedang berjalan</span><p>Jangan klik upload lagi. Status akan tersimpan di server.</p></div>:v.metadata?.youtube_upload?.status==='failed'?<div className="youtube-upload-panel"><p className="error">Upload sebelumnya gagal. Sesuai aturan, jangan ulangi sebelum penyebabnya diperiksa.</p></div>:<div className="youtube-upload-panel"><button className="primary" disabled={Boolean(youtubeUploadBusy[v.id])||isTest||!d.thumbnail_path||!thumbnailCompatible} onClick={()=>void uploadToYouTube(v)}>{youtubeUploadBusy[v.id]?'Memproses upload…':'Upload video + thumbnail ke YouTube'}</button>{isTest&&<small>Video uji tidak dapat diunggah ke channel.</small>}{!d.thumbnail_path&&<small>Upload thumbnail JPG/PNG terlebih dahulu.</small>}{d.thumbnail_path&&!thumbnailCompatible&&<small>Ganti thumbnail WEBP menjadi JPG/PNG.</small>}</div>}
+    {youtubeUploadFeedback[v.id]&&<p className={youtubeUploadFeedback[v.id].startsWith('Gagal')||youtubeUploadFeedback[v.id].startsWith('Upload gagal')?'error':'success'}>{youtubeUploadFeedback[v.id]}</p>}
    </div>
   </article>
  })}</div>}</>
