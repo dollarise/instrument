@@ -369,7 +369,8 @@ def main():
                 # A failed job is terminal: diagnose before any manual re-queue.
                 status = "failed"
                 try:
-                    failed_metadata = dict(job.get("metadata") or {})
+                    raw_failed_metadata = job.get("metadata")
+                    failed_metadata = dict(raw_failed_metadata) if isinstance(raw_failed_metadata, dict) else {}
                     failed_metadata["progress"] = {"stage": "failed", "detail": str(exc)[:500], "updated_at": utc_now().isoformat()}
                     update_job(job["id"], {
                     "status": status,
