@@ -220,7 +220,7 @@ def process_job(job):
     if hours < 1 or hours > 6:
         raise ValueError("Durasi produksi harus 1 sampai 6 jam.")
     if not job.get("background_video_path"):
-        raise ValueError("File video latar belum lengkap.")
+        raise ValueError("File latar belum lengkap.")
     metadata = job.get("metadata") or {}
     if not isinstance(metadata, dict):
         metadata = {}
@@ -286,16 +286,19 @@ def process_job(job):
                 print(f"Music source {index + 1}/{len(track_paths)} downloaded", flush=True)
                 audio_paths.append(local_audio)
 
-            background = temp_dir / "source-background"
+            background_type = metadata.get("background_type", "video")
+            if background_type not in ("video", "image"):
+                raise ValueError("Jenis latar tidak dikenal.")
+            background = temp_dir / ("source-background" + (".jpg" if background_type == "image" else ".mp4"))
             output = temp_dir / "final.mp4"
             check_shutdown()
-            set_progress("downloading", 1 + int(source_done / source_total * 9), "Mengunduh video latar.")
-            print("Downloading background video source", flush=True)
+            set_progress("downloading", 1 + int(source_done / source_total * 9), ("Mengunduh gambar latar." if background_type == "image" else "Mengunduh video latar."))
+            print(f"Downloading {background_type} background source", flush=True)
             download_source("instrument-background", job["background_video_path"], background)
             check_shutdown()
             source_done += 1
             set_progress("preparing_render", 10, "Semua bahan siap. Menyiapkan loop dan timeline video.")
-            print("Background video source downloaded", flush=True)
+            print(f"Background {background_type} source downloaded", flush=True)
 
             def progress(percent):
                 overall = 10 + int(max(0, min(100, percent)) * 0.8)
@@ -305,6 +308,7 @@ def process_job(job):
             duration, audio_duration, background_duration = render(
                 audio_paths, background, output, hours, progress,
                 track_weights=track_weights,
+                background_type=background_type,
                 target_duration_seconds=(test_duration_minutes * 60) if test_duration_minutes else None,
             )
             check_shutdown()
