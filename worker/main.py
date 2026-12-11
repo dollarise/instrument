@@ -142,7 +142,7 @@ def google_access_token():
     return token
 
 
-def upload_result_to_drive(local_file, production_title, production_id):
+def upload_result_to_drive(local_file, production_title, production_id, progress_callback=None):
     token = google_access_token()
     file_name = f"{production_title[:120]} - {production_id[:8]}.mp4"
     size = local_file.stat().st_size
@@ -171,6 +171,8 @@ def upload_result_to_drive(local_file, production_title, production_id):
         raise RuntimeError("Google Drive tidak memberikan URL upload resumable.")
 
     uploaded = 0
+    if progress_callback:
+        progress_callback(0)
     with local_file.open("rb") as source:
         while uploaded < size:
             chunk = source.read(DRIVE_UPLOAD_CHUNK)
@@ -188,6 +190,8 @@ def upload_result_to_drive(local_file, production_title, production_id):
             )
             if part.status_code in (200, 201):
                 result = part.json()
+                if progress_callback:
+                    progress_callback(100)
                 return {
                     "id": result["id"],
                     "name": result.get("name", file_name),
@@ -201,6 +205,8 @@ def upload_result_to_drive(local_file, production_title, production_id):
                 else:
                     uploaded = end + 1
                 source.seek(uploaded)
+                if progress_callback:
+                    progress_callback(min(100, int(uploaded * 100 / size)))
                 continue
             part.raise_for_status()
     raise RuntimeError("Upload Google Drive berhenti sebelum file selesai dikirim.")
@@ -216,6 +222,8 @@ def process_job(job):
     if not job.get("background_video_path"):
         raise ValueError("File video latar belum lengkap.")
     metadata = job.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
     test_duration_minutes = None
     if isinstance(metadata, dict) and metadata.get("test_duration_minutes") is not None:
         test_duration_minutes = int(metadata["test_duration_minutes"])
@@ -242,38 +250,66 @@ def process_job(job):
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f"instrument-{job_id}-", dir=OUTPUT_DIR) as temp:
             temp_dir = Path(temp)
-            audio_paths = []
-            for index, source_path in enumerate(track_paths):
-                check_shutdown()
-                local_audio = temp_dir / f"music-{index:02d}"
-                print(f"Downloading music source {index + 1}/{len(track_paths)}", flush=True)
-                download_source("instrument-audio", source_path, local_audio)
-                check_shutdown()
-                print(f"Music source {index + 1}/{len(track_paths)} downloaded", flush=True)
-                audio_paths.append(local_audio)
-            rain_audio = None
-            if rain_source:
-                rain_audio = temp_dir / "rain-atmosphere"
-                download_source("instrument-audio", rain_source, rain_audio)
-            background = temp_dir / "source-background"
-            output = temp_dir / "final.mp4"
-            check_shutdown()
-            print("Downloading background video source", flush=True)
-            download_source("instrument-background", job["background_video_path"], background)
-            check_shutdown()
-            print("Background video source downloaded", flush=True)
+            progress_metadata = dict(metadata)
 
-            def progress(percent):
+            def set_progress(stage, percent, detail):
                 check_shutdown()
+                progress_metadata["progress"] = {
+                    "stage": stage,
+                    "detail": detail,
+                    "updated_at": utc_now().isoformat(),
+                }
                 try:
                     update_job(job_id, {
-                        "render_progress": percent,
+                        "render_progress": max(0, min(100, int(percent))),
+                        "metadata": progress_metadata,
                         "updated_at": utc_now().isoformat(),
                     })
                 except WorkerShutdown:
                     raise
                 except Exception as exc:
                     print(f"Progress update warning for {job_id} at {percent}%: {exc}", flush=True)
+
+            set_progress("preparing", 0, "Menyiapkan bahan produksi di server.")
+            audio_paths = []
+            source_total = len(track_paths) + (1 if rain_source else 0) + 1
+            source_done = 0
+
+            for index, source_path in enumerate(track_paths):
+                check_shutdown()
+                local_audio = temp_dir / f"music-{index:02d}"
+                set_progress("downloading", 1 + int(source_done / source_total * 9), f"Mengunduh bagian musik {index + 1} dari {len(track_paths)}.")
+                print(f"Downloading music source {index + 1}/{len(track_paths)}", flush=True)
+                download_source("instrument-audio", source_path, local_audio)
+                check_shutdown()
+                source_done += 1
+                set_progress("downloading", 1 + int(source_done / source_total * 9), f"Bagian musik {index + 1} dari {len(track_paths)} selesai diunduh.")
+                print(f"Music source {index + 1}/{len(track_paths)} downloaded", flush=True)
+                audio_paths.append(local_audio)
+
+            rain_audio = None
+            if rain_source:
+                rain_audio = temp_dir / "rain-atmosphere"
+                set_progress("downloading", 1 + int(source_done / source_total * 9), "Mengunduh lapisan suara hujan.")
+                download_source("instrument-audio", rain_source, rain_audio)
+                check_shutdown()
+                source_done += 1
+                set_progress("downloading", 1 + int(source_done / source_total * 9), "Lapisan suara hujan selesai diunduh.")
+
+            background = temp_dir / "source-background"
+            output = temp_dir / "final.mp4"
+            check_shutdown()
+            set_progress("downloading", 1 + int(source_done / source_total * 9), "Mengunduh video latar.")
+            print("Downloading background video source", flush=True)
+            download_source("instrument-background", job["background_video_path"], background)
+            check_shutdown()
+            source_done += 1
+            set_progress("preparing_render", 10, "Semua bahan siap. Menyiapkan loop dan timeline video.")
+            print("Background video source downloaded", flush=True)
+
+            def progress(percent):
+                overall = 10 + int(max(0, min(100, percent)) * 0.8)
+                set_progress("rendering", overall, f"Render video FFmpeg berjalan ({percent}%).")
 
             print("Starting FFmpeg render", flush=True)
             duration, audio_duration, background_duration = render(
@@ -284,7 +320,12 @@ def process_job(job):
             check_shutdown()
             print(f"FFmpeg render completed: {duration:.2f} seconds", flush=True)
             print("Starting Google Drive upload", flush=True)
-            drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id)
+
+            def drive_progress(percent):
+                overall = 90 + int(max(0, min(100, percent)) * 0.09)
+                set_progress("uploading_drive", overall, f"Mengunggah hasil ke Google Drive ({percent}%).")
+
+            drive_file = upload_result_to_drive(output, job.get("title") or "Instrument Video", job_id, drive_progress)
             check_shutdown()
             print(f"Google Drive upload completed: {drive_file['id']}", flush=True)
             update_job(job_id, {
@@ -298,6 +339,7 @@ def process_job(job):
                 "audio_duration_seconds": audio_duration,
                 "background_duration_seconds": background_duration,
                 "render_progress": 100,
+                "metadata": {**progress_metadata, "progress": {"stage": "completed", "detail": "Video selesai dirender dan tersimpan di Google Drive.", "updated_at": utc_now().isoformat()}},
                 "render_completed_at": utc_now().isoformat(),
                 "lease_expires_at": None,
                 "updated_at": utc_now().isoformat(),
@@ -327,8 +369,11 @@ def main():
                 # A failed job is terminal: diagnose before any manual re-queue.
                 status = "failed"
                 try:
+                    failed_metadata = dict(job.get("metadata") or {})
+                    failed_metadata["progress"] = {"stage": "failed", "detail": str(exc)[:500], "updated_at": utc_now().isoformat()}
                     update_job(job["id"], {
                     "status": status,
+                    "metadata": failed_metadata,
                     "error_message": str(exc)[:2000],
                     "lease_expires_at": None,
                     "worker_id": None,
