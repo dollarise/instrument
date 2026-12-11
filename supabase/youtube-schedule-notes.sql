@@ -17,6 +17,9 @@ create table if not exists public.youtube_schedule_notes (
 create index if not exists youtube_schedule_notes_user_publish_at_idx
   on public.youtube_schedule_notes (user_id, publish_at asc);
 
+create index if not exists youtube_schedule_notes_production_id_idx
+  on public.youtube_schedule_notes (production_id);
+
 alter table public.youtube_schedule_notes enable row level security;
 
 create policy "Users can read their own YouTube schedule notes"
