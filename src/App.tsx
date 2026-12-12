@@ -271,7 +271,7 @@ function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTube
   if(other.id===video.id)return false
   const otherDraft=other.metadata?.youtube_draft
   const candidates=[otherDraft?.publish_at,other.metadata?.youtube_upload?.scheduled_publish_at]
-  return candidates.some(value=>typeof value==='string'&&value&&savedAt&&new Date(value).toISOString()===savedAt)
+  return candidates.some(value=>typeof value==='string'&&value.length>0&&Boolean(savedAt)&&new Date(value as string).toISOString()===savedAt)
  })
  const needsNewSlot=video.metadata?.youtube_upload?.status!=='uploaded'&&Boolean(savedAt)&&(new Date(savedAt).getTime()<=Date.now()||occupied)
  const schedule=needsNewSlot?nextUniqueNewYorkSchedule(allVideos,video.id):{date:savedDate,time:savedClock}
