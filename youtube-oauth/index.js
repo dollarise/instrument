@@ -1,6 +1,7 @@
 const env = (name) => Bun.env[name] || "";
 const EXPECTED_CHANNEL_ID = "UCMCGxDr4kJg-YyXhF4V5rCQ";
 const YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+const YOUTUBE_PLAYLIST_WRITE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
 const CHUNK_SIZE = 8 * 1024 * 1024;
 
 const corsHeaders = () => ({
@@ -249,6 +250,7 @@ async function getYoutubeAccessForUser(c, uid) {
   if (!row) throw new Error("Channel YouTube belum terhubung.");
   if (row.channel_id !== EXPECTED_CHANNEL_ID) throw new Error("Koneksi bukan channel Stillora Ambient yang dituju.");
   if (!(row.granted_scopes || []).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Izin YouTube upload belum diberikan. Hubungkan ulang channel.");
+  if (!(row.granted_scopes || []).includes(YOUTUBE_PLAYLIST_WRITE_SCOPE)) throw new Error("Izin pengelolaan playlist YouTube belum diberikan. Hubungkan ulang channel untuk mengaktifkan pemilihan playlist otomatis.");
   const refreshToken = await decryptToken(row.encrypted_refresh_token, row.token_iv, c.encryptionKey);
   const access = await refreshGoogleAccessToken(c.clientId, c.clientSecret, refreshToken);
   return { access, channelId: row.channel_id };
@@ -524,7 +526,8 @@ Bun.serve({
         const scope = [
           "openid", "email", "profile",
           "https://www.googleapis.com/auth/youtube.upload",
-          "https://www.googleapis.com/auth/youtube.readonly"
+          "https://www.googleapis.com/auth/youtube.readonly",
+          "https://www.googleapis.com/auth/youtube.force-ssl"
         ].join(" ");
         const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         auth.search = new URLSearchParams({
@@ -714,8 +717,8 @@ Bun.serve({
           return html("Google OAuth gagal", "Google tidak berhasil menukar kode persetujuan. Periksa redirect URI dan konfigurasi OAuth.", false);
         }
         const scopes = String(token.scope || "").split(" ");
-        if (!scopes.includes(YOUTUBE_UPLOAD_SCOPE) || !scopes.includes("https://www.googleapis.com/auth/youtube.readonly")) {
-          return html("Izin belum lengkap", "Google belum memberikan izin upload dan baca channel yang diperlukan.", false);
+        if (!scopes.includes(YOUTUBE_UPLOAD_SCOPE) || !scopes.includes("https://www.googleapis.com/auth/youtube.readonly") || !scopes.includes(YOUTUBE_PLAYLIST_WRITE_SCOPE)) {
+          return html("Izin belum lengkap", "Google belum memberikan izin upload, baca channel, dan pengelolaan playlist yang diperlukan.", false);
         }
         if (!token.refresh_token) {
           return html("Refresh token tidak tersedia", "Google tidak mengirim refresh token. Cabut akses aplikasi dari akun Google lalu mulai koneksi ulang dengan persetujuan baru.", false);
