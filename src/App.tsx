@@ -261,7 +261,7 @@ function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTube
  if(!saved||typeof saved!=='object')return base
  const legacyTitle=saved.title==='1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient'
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
- const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
+ const isLegacyPlainThumbnail=/no text|no letters|no words|no typography|image must contain only the visual scene|absolutely no text/i.test(savedThumbnail)
  const contaminated=/redvid[\s_-]*io|\.mp3\b|\.wav\b|\.m4a\b/i.test([saved.title,saved.description,saved.tags,saved.thumbnail_prompt,saved.filename].map(value=>Array.isArray(value)?value.join(' '):String(value||'')).join(' '))
  const savedTime=isoToZonedInputs(typeof saved.publish_at==='string'?saved.publish_at:null)
  const savedDate=typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et)
@@ -289,8 +289,8 @@ function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTube
   publish_at:scheduleAt,
   publish_schedule:scheduleAt?'Scheduled for '+formatZoned(scheduleAt,'America/New_York')+' (ET)':'Belum dijadwalkan',
   thumbnail_prompt:(refreshMetadata||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
-  thumbnail_path:refreshMetadata?'':(typeof saved.thumbnail_path==='string'?saved.thumbnail_path:''),
-  thumbnail_filename:refreshMetadata?'':(typeof saved.thumbnail_filename==='string'?saved.thumbnail_filename:''),
+  thumbnail_path:(refreshMetadata||isLegacyPlainThumbnail)?'':(typeof saved.thumbnail_path==='string'?saved.thumbnail_path:''),
+  thumbnail_filename:(refreshMetadata||isLegacyPlainThumbnail)?'':(typeof saved.thumbnail_filename==='string'?saved.thumbnail_filename:''),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
 }
