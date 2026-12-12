@@ -273,7 +273,7 @@ function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTube
   const candidates=[otherDraft?.publish_at,other.metadata?.youtube_upload?.scheduled_publish_at]
   return candidates.some(value=>typeof value==='string'&&value.length>0&&Boolean(savedAt)&&new Date(value as string).toISOString()===savedAt)
  })
- const needsNewSlot=video.metadata?.youtube_upload?.status!=='uploaded'&&Boolean(savedAt)&&(new Date(savedAt).getTime()<=Date.now()||occupied)
+ const needsNewSlot=video.metadata?.youtube_upload?.status!=='uploaded'&&savedAt!==null&&(new Date(savedAt).getTime()<=Date.now()||occupied)
  const schedule=needsNewSlot?nextUniqueNewYorkSchedule(allVideos,video.id):{date:savedDate,time:savedClock}
  const scheduleAt=zonedInputToISO(schedule.date,schedule.time)
  const refreshMetadata=legacyTitle||contaminated
