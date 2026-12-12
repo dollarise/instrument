@@ -191,22 +191,61 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
+function themeFromVideo(video:ReadyVideo) {
+ const tracks=Array.isArray(video.metadata?.audio_tracks)?video.metadata.audio_tracks:[]
+ const path=typeof tracks[0]?.path==='string'?tracks[0].path:''
+ const raw=path.split('/').pop()?.replace(/^music-/,'').replace(/\\.[^.]+$/,'')||video.title
+ const theme=raw.replace(/[_-]+/g,' ').replace(/\\s+/g,' ').trim()
+ return theme&&theme.toLowerCase()!=='produksi musik baru'?theme:'Ambient Rain Soundscape'
+}
+function contextualYouTubeDraft(video:ReadyVideo):YouTubeDraft {
+ const theme=themeFromVideo(video)
+ const hours=Math.max(1,Math.round((video.output_duration_seconds??video.target_duration_hours*3600)/3600))
+ const slug=theme.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
+ return {
+  ...defaultYouTubeDraft(),
+  title:theme+' ☾ '+hours+' '+(hours===1?'Hour':'Hours')+' of Peaceful Sleep & Relaxing Ambient | Stillora Ambient',
+  description:`🌙 Welcome to Stillora Ambient
+
+Settle into ${theme}, a calm ambient soundscape created for quiet evenings and restful moments.
+
+Let this atmosphere accompany your sleep, reading, meditation, or relaxation. Take a deep breath, slow down, and let the day gently fade away.
+
+✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫
+☾ Unwinding before sleep
+♫ Quiet reading & relaxation
+☁ Meditation and peaceful moments
+
+✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭
+Find Your Quiet in the Rain. ✨
+
+If this soundscape brings you a little peace, consider subscribing for more calming atmospheres.`,
+  tags:'Stillora Ambient, '+theme+', ambient music, sleep music, relaxing ambient, peaceful sleep, calming soundscape, meditation ambience, relaxation music, night ambience',
+  hashtags:'#StilloraAmbient #AmbientMusic #SleepMusic #RelaxingSoundscape',
+  thumbnail_prompt:'Create an original premium cinematic 16:9 YouTube thumbnail for Stillora Ambient, inspired by this video theme: '+theme+'. Choose a distinctive scene that differs from previous channel thumbnails; do not default to a moonlit ocean, rainy lake, or cozy bedroom. Use refined midnight navy, slate-blue and restrained warm-gold tones, atmospheric photorealistic lighting, calm uncluttered composition, and one clear focal subject. Add exact elegant readable text “'+theme.toUpperCase()+'” and smaller “STILLORA AMBIENT”; no other words or watermark.',
+  filename:'stillora-ambient-'+slug+'-'+hours+'-hour'+(hours===1?'':'s')+'.mp4'
+ }
+}
 function draftFromVideo(video:ReadyVideo):YouTubeDraft {
- const base=defaultYouTubeDraft()
+ const base=contextualYouTubeDraft(video)
  const saved=video.metadata?.youtube_draft
  if(!saved||typeof saved!=='object')return base
+ const legacyTitle=saved.title==='1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient'
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
- const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
+ const isLegacyPlainThumbnail=/no text,\\s*no letters,\\s*no logo,\\s*no watermark/i.test(savedThumbnail)
  const savedTime=isoToZonedInputs(typeof saved.publish_at==='string'?saved.publish_at:null)
  return {
   ...base,
   ...saved,
+  title:legacyTitle?base.title:(typeof saved.title==='string'?saved.title:base.title),
+  description:legacyTitle?base.description:(typeof saved.description==='string'?saved.description:base.description),
+  tags:legacyTitle?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
+  filename:legacyTitle?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
   publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:savedTime.date,
   publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||'18:00'),
   publish_at:typeof saved.publish_at==='string'?saved.publish_at:null,
-  thumbnail_prompt:isLegacyPlainThumbnail?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
-  visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility),
-  tags:Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)
+  thumbnail_prompt:(legacyTitle||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
 }
 function ReadyVideosPage() {
