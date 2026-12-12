@@ -497,6 +497,13 @@ async function runYoutubeUpload(c, uid, productionId, production) {
   try {
     const auth = await getYoutubeAccessForUser(c, uid);
     const uploaded = await uploadDriveVideoToYoutube(c, production, auth.access);
+    let playlistStatus = { status: "pending" };
+    try {
+      playlistStatus = await addVideoToBestPlaylist(auth.access, production, uploaded.videoId);
+    } catch (playlistError) {
+      playlistStatus = { status: "failed", error: playlistError instanceof Error ? playlistError.message : String(playlistError) };
+      console.error("Automatic playlist assignment failed", productionId, playlistStatus.error);
+    }
     let thumbnailStatus = { status: "not_selected" };
     const thumbnailPath = metadata.youtube_draft && metadata.youtube_draft.thumbnail_path;
     if (thumbnailPath) {
@@ -516,7 +523,12 @@ async function runYoutubeUpload(c, uid, productionId, production) {
       file_size_bytes: uploaded.fileSize,
       uploaded_at: new Date().toISOString(),
       thumbnail_status: thumbnailStatus.status,
-      thumbnail_error: thumbnailStatus.error || null
+      thumbnail_error: thumbnailStatus.error || null,
+      playlist_status: playlistStatus.status,
+      playlist_id: playlistStatus.playlist_id || null,
+      playlist_title: playlistStatus.playlist_title || null,
+      playlist_reason: playlistStatus.reason || null,
+      playlist_error: playlistStatus.error || null
     };
     metadata.youtube_upload.archive_status = "pending";
     await saveProductionMetadata(c, uid, productionId, metadata);
