@@ -185,7 +185,7 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   thumbnail_prompt:'Create a premium cinematic 16:9 YouTube thumbnail (1280x720 composition) for Stillora Ambient. Scene: a peaceful cozy bedroom at rainy midnight, a small cat curled up asleep on a soft bed, a large window covered in delicate rain droplets with a deep midnight-blue night outside, one warm amber bedside lamp, subtle champagne-gold highlights, elegant navy and slate-blue palette, photorealistic soft lighting, tranquil luxury minimalist atmosphere. DESIGN THE THUMBNAIL WITH CLEAR, LARGE, HIGH-CONTRAST, PERFECTLY LEGIBLE TYPOGRAPHY: place the exact main headline “DEEP SLEEP” in elegant refined uppercase serif lettering, warm ivory/champagne gold, in the upper-left negative space; add the exact smaller channel name “STILLORA AMBIENT” beneath it in widely spaced uppercase letters. Preserve generous margins and keep all text away from the sleeping cat and other focal details. Spell both phrases exactly as written; no extra words, no misspellings, no other lettering. Do not add a logo symbol or watermark; the official Stillora watermark is applied separately during video rendering.',
   thumbnail_path:'',
   thumbnail_filename:'',
-  playlist:'Rainy Night Ambience | Sleep & Relaxation',
+  playlist:'Otomatis — dipilih dari playlist channel saat upload',
   category:'Music',
   language:'English',
   audience:'not_made_for_kids',
@@ -536,7 +536,7 @@ function ReadyVideosPage() {
     <label className="metadata-field">Deskripsi<textarea style={textareaStyle} rows={9} value={d.description} onChange={e=>changeDraft(v.id,'description',e.target.value)}/></label>
     <label className="metadata-field">Tags / keywords<textarea style={{...textareaStyle,minHeight:75}} rows={3} value={d.tags} onChange={e=>changeDraft(v.id,'tags',e.target.value)} placeholder="Pisahkan tag dengan koma"/></label>
     <label className="metadata-field">Hashtag<input style={inputStyle} value={d.hashtags} onChange={e=>changeDraft(v.id,'hashtags',e.target.value)}/></label>
-    <label className="metadata-field">Playlist yang disarankan<input style={inputStyle} value={d.playlist} onChange={e=>changeDraft(v.id,'playlist',e.target.value)}/></label>
+    <label className="metadata-field">Playlist otomatis<input style={inputStyle} value={d.playlist} readOnly/><small>Dipilih dari playlist yang sudah ada di channel setelah video berhasil diunggah.</small></label>
     <label className="metadata-field">Prompt thumbnail Google Flow<textarea style={textareaStyle} rows={5} value={d.thumbnail_prompt} onChange={e=>changeDraft(v.id,'thumbnail_prompt',e.target.value)}/></label>
     <div className="thumbnail-manager">
      <div className="thumbnail-manager-heading"><b>Thumbnail YouTube</b><span>JPG atau PNG · Maksimal 10 MB</span></div>
