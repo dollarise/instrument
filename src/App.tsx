@@ -665,6 +665,7 @@ function SectionPage({name}:{name:Menu}) {
  'Video Jadi':{icon:Film,title:'Video Jadi',desc:'Video yang selesai dirender dan menunggu pemeriksaan metadata serta upload.',items:['Preview video','Edit judul, deskripsi, dan tag AI','Kirim ke channel YouTube']},
  Catatan:{icon:CalendarClock,title:'Catatan Tayang',desc:'Jadwal publikasi YouTube dalam waktu New York dan WIB.',items:['Tanggal dan jam ET','Tanggal dan jam WIB','URL video terjadwal']},
  'Channel YouTube':{icon:Youtube,title:'Channel YouTube',desc:'Hubungkan satu channel YouTube untuk publikasi.',items:['Satu channel aktif','OAuth 2.0','Status koneksi dan izin upload']},
+ 'Alat Bantu':{icon:Repeat2,title:'Alat Bantu',desc:'Tes looping video dan alat pemeriksaan produksi lainnya.',items:['Tes Looping video latar']},
 
  Pengaturan:{icon:Settings,title:'Pengaturan',desc:'Konfigurasi akun, layanan AI, penyimpanan, dan worker render.',items:['Status Supabase','Konfigurasi AI metadata','Status mesin FFmpeg']}}
  const data=copy[name],Icon=data.icon
