@@ -112,7 +112,7 @@ function uploadResumable(bucket:string,path:string,file:File):Promise<void> {
  })
 }
 type ReadyVideo = { id:string; title:string; drive_file_id:string; created_at:string; target_duration_hours:number; output_duration_seconds:number|null; metadata:Record<string,any>|null }
-type YouTubeDraft = { title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; publish_date_et:string; publish_time_et:string; publish_at:string|null; filename:string }
+type YouTubeDraft = { contains_synthetic_media:boolean; title:string; description:string; tags:string; hashtags:string; thumbnail_prompt:string; thumbnail_path:string; thumbnail_filename:string; playlist:string; category:string; language:string; audience:string; visibility:string; publish_schedule:string; publish_date_et:string; publish_time_et:string; publish_at:string|null; filename:string }
 function zonedParts(value:string,timeZone:string){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value))
  return Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value])) as Record<string,string>
@@ -190,6 +190,7 @@ function formatZoned(value:string|null|undefined,timeZone:string){
 }
 function defaultYouTubeDraft():YouTubeDraft {
  return {
+  contains_synthetic_media:true,
   title:'1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient',
   description:`🌙 Welcome to Stillora Ambient
 
@@ -280,6 +281,7 @@ function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTube
  return {
   ...base,
   ...saved,
+  contains_synthetic_media:true,
   title:refreshMetadata?base.title:(typeof saved.title==='string'?saved.title:base.title),
   description:refreshMetadata?base.description:(typeof saved.description==='string'?saved.description:base.description),
   tags:refreshMetadata?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
@@ -419,6 +421,7 @@ function ReadyVideosPage() {
     ...(video.metadata??{}),
     youtube_draft:{
      ...draft,
+     contains_synthetic_media:true,
      publish_at:scheduledAt,
      tags:draft.tags.split(',').map(tag=>tag.trim()).filter(Boolean),
      saved_at:new Date().toISOString(),
@@ -430,7 +433,7 @@ function ReadyVideosPage() {
    const {data:sessionData,error:sessionError}=await supabase.auth.getSession()
    const accessToken=sessionData.session?.access_token
    if(sessionError||!accessToken)throw new Error('Sesi login tidak tersedia. Silakan masuk kembali.')
-   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/upload',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({production_id:video.id})})
+   const response=await fetch(YOUTUBE_OAUTH_API+'/youtube/upload',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({production_id:video.id,contains_synthetic_media:true})})
    const body=await response.json().catch(()=>({}))
    if(!response.ok&&response.status!==202)throw new Error(body.error||'Layanan upload YouTube menolak permintaan.')
    video.metadata=nextMetadata
@@ -589,6 +592,7 @@ function ReadyVideosPage() {
      {thumbnailFeedback[v.id]&&<p className={thumbnailFeedback[v.id].startsWith('Gagal')?'error':'success'}>{thumbnailFeedback[v.id]}</p>}
     </div>
     <div className="metadata-settings-grid">
+     <label className="metadata-field">Penggunaan AI<select style={inputStyle} value="yes" disabled><option value="yes">YA — Musik dibuat dengan AI</option></select></label>
      <label className="metadata-field">Kategori<select style={inputStyle} value={d.category} onChange={e=>changeDraft(v.id,'category',e.target.value)}><option>Music</option><option>Entertainment</option><option>People & Blogs</option></select></label>
      <label className="metadata-field">Bahasa<select style={inputStyle} value={d.language} onChange={e=>changeDraft(v.id,'language',e.target.value)}><option>English</option><option>Indonesian</option></select></label>
      <label className="metadata-field">Audiens<select style={inputStyle} value={d.audience} onChange={e=>changeDraft(v.id,'audience',e.target.value)}><option value="not_made_for_kids">Not made for kids</option><option value="made_for_kids">Made for kids</option></select></label>
