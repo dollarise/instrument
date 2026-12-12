@@ -249,7 +249,7 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
   filename:legacyTitle?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
   publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:(savedTime.date||base.publish_date_et),
   publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et),
-  publish_at:typeof saved.publish_at==='string'?saved.publish_at:(savedTime.date?zonedInputToISO(base.publish_date_et,base.publish_time_et):base.publish_at),
+  publish_at:typeof saved.publish_at==='string'?saved.publish_at:zonedInputToISO(typeof saved.publish_date_et==='string'?saved.publish_date_et:(savedTime.date||base.publish_date_et),typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et)),
   thumbnail_prompt:(legacyTitle||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
