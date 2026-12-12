@@ -255,6 +255,72 @@ async function getYoutubeAccessForUser(c, uid) {
   const access = await refreshGoogleAccessToken(c.clientId, c.clientSecret, refreshToken);
   return { access, channelId: row.channel_id };
 }
+const PLAYLIST_TOPICS = [
+  { key: "rain", terms: ["rain", "rainy", "rainfall", "storm", "drizzle", "downpour", "thunder"], weight: 5 },
+  { key: "forest", terms: ["forest", "pine", "woods", "woodland", "nature", "trees", "birdsong"], weight: 5 },
+  { key: "ocean", terms: ["ocean", "sea", "seaside", "shore", "coast", "waves", "wave"], weight: 5 },
+  { key: "fire", terms: ["fireplace", "fire", "campfire", "crackling"], weight: 5 },
+  { key: "sleep", terms: ["sleep", "sleeping", "slumber", "bedtime", "rest", "dream"], weight: 3 },
+  { key: "meditation", terms: ["meditation", "meditative", "mindfulness", "zen", "yoga", "breathing"], weight: 4 },
+  { key: "focus", terms: ["focus", "study", "studying", "reading", "concentration", "work"], weight: 4 },
+  { key: "night", terms: ["night", "midnight", "moonlit", "moonlight", "evening"], weight: 1 }
+];
+function wordSet(value) {
+  return new Set(String(value || "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").match(/[a-z0-9]+/g) || []);
+}
+function scorePlaylist(videoText, playlist) {
+  const source = wordSet(videoText);
+  const title = String(playlist.snippet && playlist.snippet.title || "");
+  const description = String(playlist.snippet && playlist.snippet.description || "");
+  const titleWords = wordSet(title);
+  const allWords = wordSet(title + " " + description);
+  let score = 0;
+  const topics = [];
+  for (const group of PLAYLIST_TOPICS) {
+    const inVideo = group.terms.some((term) => source.has(term));
+    const inTitle = group.terms.some((term) => titleWords.has(term));
+    const inDescription = group.terms.some((term) => allWords.has(term));
+    if (inVideo && inTitle) { score += group.weight; topics.push(group.key); }
+    else if (inVideo && inDescription) { score += group.weight * 0.65; topics.push(group.key); }
+  }
+  const ignored = new Set(["stillora", "ambient", "music", "sound", "sounds", "soundscape", "relaxing", "relaxation", "peaceful", "calming", "the", "and", "for", "with", "hour", "hours"]);
+  for (const word of titleWords) if (word.length >= 4 && !ignored.has(word) && source.has(word)) score += 0.75;
+  return { score, topics };
+}
+async function addVideoToBestPlaylist(accessToken, production, videoId) {
+  const metadata = production.metadata || {};
+  const draft = metadata.youtube_draft || {};
+  const tracks = Array.isArray(metadata.audio_tracks) ? metadata.audio_tracks : [];
+  const trackNames = tracks.map((track) => typeof track.path === "string" ? track.path.split("/").pop().replace(/\\.[^.]+$/, "").replace(/[-_]+/g, " ") : "").join(" ");
+  const videoText = [draft.title, draft.description, Array.isArray(draft.tags) ? draft.tags.join(" ") : draft.tags, production.title, trackNames].filter(Boolean).join(" ");
+  const playlists = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({ part: "snippet", mine: "true", maxResults: "50" });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await fetch("https://www.googleapis.com/youtube/v3/playlists?" + params, { headers: { authorization: "Bearer " + accessToken } });
+    const body = await response.json();
+    if (!response.ok) throw new Error("Gagal membaca playlist channel (HTTP " + response.status + "): " + JSON.stringify(body).slice(0, 700));
+    playlists.push(...(Array.isArray(body.items) ? body.items : []));
+    pageToken = body.nextPageToken || "";
+  } while (pageToken && playlists.length < 500);
+  if (!playlists.length) return { status: "no_match", reason: "channel_has_no_playlists" };
+  const ranked = playlists.map((playlist) => ({ playlist, ...scorePlaylist(videoText, playlist) })).sort((a, b) => b.score - a.score);
+  if (!ranked.length || ranked[0].score < 3) return { status: "no_match", reason: "no_relevant_existing_playlist" };
+  if (ranked.length > 1 && ranked[0].score - ranked[1].score < 1) return { status: "no_match", reason: "ambiguous_playlist_match" };
+  const selected = ranked[0].playlist;
+  const response = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
+    method: "POST",
+    headers: { authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ snippet: { playlistId: selected.id, resourceId: { kind: "youtube#video", videoId } } })
+  });
+  const body = await response.json();
+  if (response.status === 409 && JSON.stringify(body).includes("videoAlreadyInPlaylist")) {
+    return { status: "already_in_playlist", playlist_id: selected.id, playlist_title: selected.snippet && selected.snippet.title || "" };
+  }
+  if (!response.ok) throw new Error("Gagal memasukkan video ke playlist (HTTP " + response.status + "): " + JSON.stringify(body).slice(0, 900));
+  return { status: "added", playlist_id: selected.id, playlist_title: selected.snippet && selected.snippet.title || "", matched_topics: ranked[0].topics };
+}
 function concatBytes(parts) {
   let size = 0;
   for (const part of parts) size += part.length;
