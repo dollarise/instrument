@@ -266,7 +266,7 @@ const PLAYLIST_TOPICS = [
   { key: "night", terms: ["night", "midnight", "moonlit", "moonlight", "evening"], weight: 1 }
 ];
 function wordSet(value) {
-  return new Set(String(value || "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").match(/[a-z0-9]+/g) || []);
+  return new Set(String(value || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]+/g) || []);
 }
 function scorePlaylist(videoText, playlist) {
   const source = wordSet(videoText);
@@ -291,7 +291,7 @@ async function addVideoToBestPlaylist(accessToken, production, videoId) {
   const metadata = production.metadata || {};
   const draft = metadata.youtube_draft || {};
   const tracks = Array.isArray(metadata.audio_tracks) ? metadata.audio_tracks : [];
-  const trackNames = tracks.map((track) => typeof track.path === "string" ? track.path.split("/").pop().replace(/\\.[^.]+$/, "").replace(/[-_]+/g, " ") : "").join(" ");
+  const trackNames = tracks.map((track) => typeof track.path === "string" ? track.path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ") : "").join(" ");
   const videoText = [draft.title, draft.description, Array.isArray(draft.tags) ? draft.tags.join(" ") : draft.tags, production.title, trackNames].filter(Boolean).join(" ");
   const playlists = [];
   let pageToken = "";
