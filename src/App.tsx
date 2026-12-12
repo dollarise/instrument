@@ -117,6 +117,12 @@ function zonedParts(value:string,timeZone:string){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value))
  return Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value])) as Record<string,string>
 }
+function defaultNewYorkSchedule(){
+ const p=zonedParts(new Date().toISOString(),'America/New_York')
+ const today=`${p.year}-${p.month}-${p.day}`
+ const date=Number(p.hour)>=18?new Date(Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day)+1)).toISOString().slice(0,10):today
+ return {date,time:'18:00'}
+}
 function isoToZonedInputs(value:string|null|undefined,timeZone='America/New_York'){
  if(!value)return {date:'',time:'18:00'}
  const p=zonedParts(value,timeZone)
@@ -185,9 +191,9 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   audience:'not_made_for_kids',
   visibility:'public',
   publish_schedule:'Belum dijadwalkan — tunggu video final ditinjau dan disetujui.',
-  publish_date_et:'',
+  publish_date_et:defaultNewYorkSchedule().date,
   publish_time_et:'18:00',
-  publish_at:null,
+  publish_at:zonedInputToISO(defaultNewYorkSchedule().date,'18:00'),
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
@@ -241,9 +247,9 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
   description:legacyTitle?base.description:(typeof saved.description==='string'?saved.description:base.description),
   tags:legacyTitle?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
   filename:legacyTitle?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
-  publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:savedTime.date,
-  publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||'18:00'),
-  publish_at:typeof saved.publish_at==='string'?saved.publish_at:null,
+  publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:(savedTime.date||base.publish_date_et),
+  publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et),
+  publish_at:typeof saved.publish_at==='string'?saved.publish_at:(savedTime.date?zonedInputToISO(base.publish_date_et,base.publish_time_et):base.publish_at),
   thumbnail_prompt:(legacyTitle||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
