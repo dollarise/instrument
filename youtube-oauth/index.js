@@ -235,7 +235,7 @@ async function deleteProductionRow(c, uid, productionId) {
   const rows = await response.json();
   return Array.isArray(rows) ? rows.length : 0;
 }
-async function getYoutubeAccessForUser(c, uid) {
+async function getYoutubeAccessForUser(c, uid, requirePlaylistWrite = false) {
   const query = new URLSearchParams({
     select: "channel_id,encrypted_refresh_token,token_iv,granted_scopes",
     user_id: "eq." + uid,
@@ -250,7 +250,7 @@ async function getYoutubeAccessForUser(c, uid) {
   if (!row) throw new Error("Channel YouTube belum terhubung.");
   if (row.channel_id !== EXPECTED_CHANNEL_ID) throw new Error("Koneksi bukan channel Stillora Ambient yang dituju.");
   if (!(row.granted_scopes || []).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Izin YouTube upload belum diberikan. Hubungkan ulang channel.");
-  if (!(row.granted_scopes || []).includes(YOUTUBE_PLAYLIST_WRITE_SCOPE)) throw new Error("Izin pengelolaan playlist YouTube belum diberikan. Hubungkan ulang channel untuk mengaktifkan pemilihan playlist otomatis.");
+  if (requirePlaylistWrite && !(row.granted_scopes || []).includes(YOUTUBE_PLAYLIST_WRITE_SCOPE)) throw new Error("Izin pengelolaan playlist YouTube belum diberikan. Hubungkan ulang channel untuk mengaktifkan pemilihan playlist otomatis.");
   const refreshToken = await decryptToken(row.encrypted_refresh_token, row.token_iv, c.encryptionKey);
   const access = await refreshGoogleAccessToken(c.clientId, c.clientSecret, refreshToken);
   return { access, channelId: row.channel_id };
@@ -495,7 +495,7 @@ async function saveYoutubeArchive(c, row) {
 async function runYoutubeUpload(c, uid, productionId, production) {
   const metadata = { ...(production.metadata || {}) };
   try {
-    const auth = await getYoutubeAccessForUser(c, uid);
+    const auth = await getYoutubeAccessForUser(c, uid, true);
     const uploaded = await uploadDriveVideoToYoutube(c, production, auth.access);
     let playlistStatus = { status: "pending" };
     try {
