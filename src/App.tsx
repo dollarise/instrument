@@ -247,9 +247,9 @@ function draftFromVideo(video:ReadyVideo):YouTubeDraft {
   description:legacyTitle?base.description:(typeof saved.description==='string'?saved.description:base.description),
   tags:legacyTitle?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
   filename:legacyTitle?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
-  publish_date_et:typeof saved.publish_date_et==='string'?saved.publish_date_et:(savedTime.date||base.publish_date_et),
+  publish_date_et:typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et),
   publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et),
-  publish_at:typeof saved.publish_at==='string'?saved.publish_at:zonedInputToISO(typeof saved.publish_date_et==='string'?saved.publish_date_et:(savedTime.date||base.publish_date_et),typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et)),
+  publish_at:typeof saved.publish_at==='string'&&saved.publish_at?saved.publish_at:zonedInputToISO(typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et),typeof saved.publish_time_et==='string'&&saved.publish_time_et?saved.publish_time_et:(savedTime.time||base.publish_time_et)),
   thumbnail_prompt:(legacyTitle||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
