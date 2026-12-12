@@ -156,6 +156,34 @@ function zonedInputToISO(dateValue:string,timeValue:string,timeZone='America/New
  }
  return new Date(candidate).toISOString()
 }
+function nextUniqueNewYorkSchedule(videos:ReadyVideo[],excludeId:string){
+ const occupied=new Set<string>()
+ for(const item of videos){
+  if(item.id===excludeId)continue
+  const draft=item.metadata?.youtube_draft
+  const candidates=[draft?.publish_at,item.metadata?.youtube_upload?.scheduled_publish_at]
+  const date=typeof draft?.publish_date_et==='string'?draft.publish_date_et:''
+  const time=typeof draft?.publish_time_et==='string'?draft.publish_time_et:''
+  if(date&&time)candidates.push(zonedInputToISO(date,time))
+  for(const value of candidates){
+   if(typeof value==='string'&&value){
+    const instant=new Date(value)
+    if(!Number.isNaN(instant.getTime()))occupied.add(instant.toISOString())
+   }
+  }
+ }
+ const now=Date.now()
+ const p=zonedParts(new Date(now).toISOString(),'America/New_York')
+ const start=Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day))
+ for(let offset=0;offset<31;offset++){
+  const date=new Date(start+offset*86400000).toISOString().slice(0,10)
+  for(const time of ['18:00','21:00']){
+   const instant=zonedInputToISO(date,time)
+   if(instant&&new Date(instant).getTime()>now&&!occupied.has(instant))return {date,time}
+  }
+ }
+ return defaultNewYorkSchedule()
+}
 function formatZoned(value:string|null|undefined,timeZone:string){
  if(!value)return 'Belum dipilih'
  return new Intl.DateTimeFormat('id-ID',{timeZone,weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(new Date(value))
@@ -197,60 +225,72 @@ If this soundscape brings you a little peace, consider subscribing for more quie
   filename:'stillora-ambient-1-hour-cozy-rainy-night-ambience.mp4'
  }
 }
+function titleCaseTheme(value:string){
+ return value.split(' ').filter(Boolean).map((word,index)=>index>0&&['and','the','of','in','over','beneath','on','with'].includes(word.toLowerCase())?word.toLowerCase():word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(' ')
+}
 function themeFromVideo(video:ReadyVideo) {
  const tracks=Array.isArray(video.metadata?.audio_tracks)?video.metadata.audio_tracks:[]
  const path=typeof tracks[0]?.path==='string'?tracks[0].path:''
- const raw=path.split('/').pop()?.replace(/^music-/,'').replace(/\\.[^.]+$/,'')||video.title
- const theme=raw.replace(/[_-]+/g,' ').replace(/\\s+/g,' ').trim()
- return theme&&theme.toLowerCase()!=='produksi musik baru'?theme:'Ambient Rain Soundscape'
+ let raw=path.split('/').pop()||''
+ raw=raw.replace(/^music[-_]/i,'').replace(/\.(mp3|wav|m4a|aac|flac|ogg)$/i,'').replace(/^redvid[\s_-]*io[\s_-]*/i,'')
+ const cleaned=raw.replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim()
+ const fallback=(video.title||'Ambient Rain Soundscape').replace(/\s+/g,' ').trim()
+ return titleCaseTheme(cleaned&&cleaned.toLowerCase()!=='produksi musik baru'?cleaned:fallback)
 }
-function contextualYouTubeDraft(video:ReadyVideo):YouTubeDraft {
+function contextualYouTubeDraft(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTubeDraft {
  const theme=themeFromVideo(video)
  const hours=Math.max(1,Math.round((video.output_duration_seconds??video.target_duration_hours*3600)/3600))
  const slug=theme.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
+ const schedule=nextUniqueNewYorkSchedule(allVideos,video.id)
  return {
   ...defaultYouTubeDraft(),
   title:(/ocean|sea|shore|coast|lighthouse|wave/i.test(theme)?'🌊':/forest|pine|woodland|tree/i.test(theme)?'🌲':/rain|storm|window/i.test(theme)?'🌧':'🌙')+' '+theme+' ☾ '+hours+' '+(hours===1?'Hour':'Hours')+' of Peaceful Sleep & Relaxing Ambient | Stillora Ambient ✨',
-  description:`🌙 Welcome to Stillora Ambient
-
-Settle into ${theme}, a calm ambient soundscape created for quiet evenings and restful moments.
-
-Let this atmosphere accompany your sleep, reading, meditation, or relaxation. Take a deep breath, slow down, and let the day gently fade away.
-
-✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫
-☾ Unwinding before sleep
-♫ Quiet reading & relaxation
-☁ Meditation and peaceful moments
-
-✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭
-Find Your Quiet in the Rain. ✨
-
-If this soundscape brings you a little peace, consider subscribing for more calming atmospheres.`,
+  description:'🌙 Welcome to Stillora Ambient\n\nSettle into '+theme+', a calm ambient soundscape created for quiet evenings and restful moments.\n\nLet this atmosphere accompany your sleep, reading, meditation, or relaxation. Take a deep breath, slow down, and let the day gently fade away.\n\n✦ 𝐏𝐞𝐫𝐟𝐞𝐜𝐭 𝐅𝐨𝐫\n☾ Unwinding before sleep\n♫ Quiet reading & relaxation\n☁ Meditation and peaceful moments\n\n✧ 𝐒𝐭𝐢𝐥𝐥𝐨𝐫𝐚 𝐀𝐦𝐛𝐢𝐞𝐧𝐭\nFind Your Quiet in the Rain. ✨\n\nIf this soundscape brings you a little peace, consider subscribing for more calming atmospheres.',
   tags:'Stillora Ambient, '+theme+', ambient music, sleep music, relaxing ambient, peaceful sleep, calming soundscape, meditation ambience, relaxation music, night ambience',
   hashtags:'#StilloraAmbient #AmbientMusic #SleepMusic #RelaxingSoundscape',
-  thumbnail_prompt:'Create an original premium cinematic 16:9 YouTube thumbnail for Stillora Ambient, inspired by this video theme: '+theme+'. Choose a distinctive scene that differs from previous channel thumbnails; do not default to a moonlit ocean, rainy lake, or cozy bedroom. Use refined midnight navy, slate-blue and restrained warm-gold tones, atmospheric photorealistic lighting, calm uncluttered composition, and one clear focal subject. Add exact elegant readable text “'+theme.toUpperCase()+'” and smaller “STILLORA AMBIENT”; no other words or watermark.',
+  thumbnail_prompt:'Create a premium cinematic 16:9 YouTube thumbnail for Stillora Ambient, inspired by the music theme: '+theme+'. Show a beautiful cozy luxury interior room with a clearly visible warm glowing fireplace as a key visual element. Use elegant natural materials, a comfortable seating area, soft amber firelight, refined midnight navy and slate-blue tones, and a large window showing an atmospheric exterior that suits the music theme. Make the fireplace and inviting room instantly recognizable even at small thumbnail size. Photorealistic, sophisticated, uncluttered composition, cinematic lighting, warm peaceful night atmosphere. ABSOLUTELY NO TEXT, NO LETTERS, NO WORDS, NO NUMBERS, NO TYPOGRAPHY, NO LOGOS, NO WATERMARKS, NO SOURCE LABELS, NO WEBSITE NAMES, NO FILE NAMES, NO AUDIO EXTENSIONS SUCH AS MP3, AND NO INTERFACE ELEMENTS. The image must contain only the visual scene.',
+  publish_date_et:schedule.date,
+  publish_time_et:schedule.time,
+  publish_at:zonedInputToISO(schedule.date,schedule.time),
   filename:'stillora-ambient-'+slug+'-'+hours+'-hour'+(hours===1?'':'s')+'.mp4'
  }
 }
-function draftFromVideo(video:ReadyVideo):YouTubeDraft {
- const base=contextualYouTubeDraft(video)
+function draftFromVideo(video:ReadyVideo,allVideos:ReadyVideo[]=[video]):YouTubeDraft {
+ const base=contextualYouTubeDraft(video,allVideos)
  const saved=video.metadata?.youtube_draft
  if(!saved||typeof saved!=='object')return base
  const legacyTitle=saved.title==='1 Hour Cozy Rainy Night Ambience ☾ Peaceful Sleep Soundscape | Stillora Ambient'
  const savedThumbnail=typeof saved.thumbnail_prompt==='string'?saved.thumbnail_prompt:''
- const isLegacyPlainThumbnail=/no text,\\s*no letters,\\s*no logo,\\s*no watermark/i.test(savedThumbnail)
+ const isLegacyPlainThumbnail=/no text,\s*no letters,\s*no logo,\s*no watermark/i.test(savedThumbnail)
+ const contaminated=/redvid[\s_-]*io|\.mp3\b|\.wav\b|\.m4a\b/i.test([saved.title,saved.description,saved.tags,saved.thumbnail_prompt,saved.filename].map(value=>Array.isArray(value)?value.join(' '):String(value||'')).join(' '))
  const savedTime=isoToZonedInputs(typeof saved.publish_at==='string'?saved.publish_at:null)
+ const savedDate=typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et)
+ const savedClock=typeof saved.publish_time_et==='string'&&saved.publish_time_et?saved.publish_time_et:(savedTime.time||base.publish_time_et)
+ const savedAt=zonedInputToISO(savedDate,savedClock)
+ const occupied=allVideos.some(other=>{
+  if(other.id===video.id)return false
+  const otherDraft=other.metadata?.youtube_draft
+  const candidates=[otherDraft?.publish_at,other.metadata?.youtube_upload?.scheduled_publish_at]
+  return candidates.some(value=>typeof value==='string'&&value&&savedAt&&new Date(value).toISOString()===savedAt)
+ })
+ const needsNewSlot=video.metadata?.youtube_upload?.status!=='uploaded'&&Boolean(savedAt)&&(new Date(savedAt).getTime()<=Date.now()||occupied)
+ const schedule=needsNewSlot?nextUniqueNewYorkSchedule(allVideos,video.id):{date:savedDate,time:savedClock}
+ const scheduleAt=zonedInputToISO(schedule.date,schedule.time)
+ const refreshMetadata=legacyTitle||contaminated
  return {
   ...base,
   ...saved,
-  title:legacyTitle?base.title:(typeof saved.title==='string'?saved.title:base.title),
-  description:legacyTitle?base.description:(typeof saved.description==='string'?saved.description:base.description),
-  tags:legacyTitle?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
-  filename:legacyTitle?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
-  publish_date_et:typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et),
-  publish_time_et:typeof saved.publish_time_et==='string'?saved.publish_time_et:(savedTime.time||base.publish_time_et),
-  publish_at:typeof saved.publish_at==='string'&&saved.publish_at?saved.publish_at:zonedInputToISO(typeof saved.publish_date_et==='string'&&saved.publish_date_et.trim()?saved.publish_date_et:(savedTime.date||base.publish_date_et),typeof saved.publish_time_et==='string'&&saved.publish_time_et?saved.publish_time_et:(savedTime.time||base.publish_time_et)),
-  thumbnail_prompt:(legacyTitle||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  title:refreshMetadata?base.title:(typeof saved.title==='string'?saved.title:base.title),
+  description:refreshMetadata?base.description:(typeof saved.description==='string'?saved.description:base.description),
+  tags:refreshMetadata?base.tags:(Array.isArray(saved.tags)?saved.tags.join(', '):(typeof saved.tags==='string'?saved.tags:base.tags)),
+  filename:refreshMetadata?base.filename:(typeof saved.filename==='string'?saved.filename:base.filename),
+  publish_date_et:schedule.date,
+  publish_time_et:schedule.time,
+  publish_at:scheduleAt,
+  publish_schedule:scheduleAt?'Scheduled for '+formatZoned(scheduleAt,'America/New_York')+' (ET)':'Belum dijadwalkan',
+  thumbnail_prompt:(refreshMetadata||isLegacyPlainThumbnail)?base.thumbnail_prompt:(savedThumbnail||base.thumbnail_prompt),
+  thumbnail_path:refreshMetadata?'':(typeof saved.thumbnail_path==='string'?saved.thumbnail_path:''),
+  thumbnail_filename:refreshMetadata?'':(typeof saved.thumbnail_filename==='string'?saved.thumbnail_filename:''),
   visibility:saved.visibility==='private'?'public':(saved.visibility||base.visibility)
  }
 }
@@ -276,7 +316,7 @@ function ReadyVideosPage() {
   if(error){setError(error.message);setVideos([])}else{
    const rows=(data??[]) as ReadyVideo[]
    setVideos(rows)
-   setDrafts(Object.fromEntries(rows.map(v=>[v.id,draftFromVideo(v)])))
+   setDrafts(Object.fromEntries(rows.map(v=>[v.id,draftFromVideo(v,rows)])))
   }
   setLoading(false)
  },[])
