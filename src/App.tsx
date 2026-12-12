@@ -204,7 +204,7 @@ function contextualYouTubeDraft(video:ReadyVideo):YouTubeDraft {
  const slug=theme.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
  return {
   ...defaultYouTubeDraft(),
-  title:theme+' ☾ '+hours+' '+(hours===1?'Hour':'Hours')+' of Peaceful Sleep & Relaxing Ambient | Stillora Ambient',
+  title:(/ocean|sea|shore|coast|lighthouse|wave/i.test(theme)?'🌊':/forest|pine|woodland|tree/i.test(theme)?'🌲':/rain|storm|window/i.test(theme)?'🌧':'🌙')+' '+theme+' ☾ '+hours+' '+(hours===1?'Hour':'Hours')+' of Peaceful Sleep & Relaxing Ambient | Stillora Ambient ✨',
   description:`🌙 Welcome to Stillora Ambient
 
 Settle into ${theme}, a calm ambient soundscape created for quiet evenings and restful moments.
